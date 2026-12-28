@@ -92,6 +92,7 @@ import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.security.CardCopyField
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.security.RevealStatusNotice
+import dev.geeb.wallet.security.VisibilityStatusNotice
 import dev.geeb.wallet.security.valueForCopy
 import dev.geeb.wallet.ui.components.CARD_ASPECT_RATIO
 import dev.geeb.wallet.ui.components.CardBackView
@@ -147,6 +148,10 @@ fun WalletScreen(
     onRequestDeleteCard: ((CardFront) -> Unit)? = null,
     onRenameTag: ((oldName: String, newName: String) -> RenameTagResult)? = null,
     onDeleteTag: ((tagName: String) -> Boolean)? = null,
+    onRequestVisibilityChange: ((
+        requested: CardFrontVisibility,
+        onResult: (VisibilityStatusNotice?) -> Unit,
+    ) -> Unit)? = null,
     currentMonth: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
@@ -288,6 +293,8 @@ fun WalletScreen(
     if (isSettingsOpen && canOpenSettings) {
         SettingsScreen(
             ownerCards = ownerCards,
+            visibility = visibility,
+            onRequestVisibilityChange = onRequestVisibilityChange,
             onRenameTag = { oldName, newName ->
                 val result = onRenameTag(oldName, newName)
                 val activeTag = selectedTag

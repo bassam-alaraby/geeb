@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -108,7 +109,8 @@ fun CardFrontView(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .padding(end = 12.dp),
+                            .padding(end = 12.dp)
+                            .testTag("card_front_label"),
                     )
                 } else {
                     Spacer(Modifier.size(1.dp))
@@ -119,6 +121,7 @@ fun CardFrontView(
                         network = card.network,
                         tint = contentColor,
                         mutedTint = mutedContentColor,
+                        modifier = Modifier.testTag("card_front_network"),
                     )
                 }
             }
@@ -128,6 +131,7 @@ fun CardFrontView(
                     isDarkCard = isDarkCard,
                     modifier = Modifier
                         .size(width = 44.dp, height = 31.dp)
+                        .testTag("card_front_chip")
                         .clearAndSetSemantics {},
                 )
             } else {
@@ -147,6 +151,7 @@ fun CardFrontView(
                         color = mutedContentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("card_front_cardholder"),
                     )
                 }
 
@@ -155,6 +160,7 @@ fun CardFrontView(
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("card_front_tags"),
                     ) {
                         tags.forEach { tag ->
                             Surface(
@@ -252,8 +258,10 @@ private fun GenericNetworkMark(
     network: CardNetwork,
     tint: Color,
     mutedTint: Color,
+    modifier: Modifier = Modifier,
 ) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

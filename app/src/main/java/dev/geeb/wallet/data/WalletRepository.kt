@@ -116,7 +116,10 @@ class WalletRepository(
         }
     }
 
-    fun saveCard(input: NewCardInput): CardFront = synchronized(lock) {
+    fun saveCard(
+        input: NewCardInput,
+        showCardholderNameOnFront: Boolean = false,
+    ): CardFront = synchronized(lock) {
         // Fail closed before touching disk or creating keys.
         paymentKeyProtector.ensureReadyForEncryption()
 
@@ -126,6 +129,7 @@ class WalletRepository(
             rawTags = input.tags,
             existingTags = collectUniqueTags(existingFronts),
         )
+        val normalizedCardholderName = normalizeCardholderName(input.cardholderName)
 
         val cardId = UUID.randomUUID().toString()
         val front = CardFront(
@@ -133,6 +137,7 @@ class WalletRepository(
             label = input.label,
             network = input.network,
             colorArgb = input.colorArgb,
+            cardholderName = if (showCardholderNameOnFront) normalizedCardholderName else null,
             tags = normalizedTags,
         )
 
@@ -144,7 +149,11 @@ class WalletRepository(
         return front
     }
 
-    fun updateCard(cardId: String, input: NewCardInput): CardFront? = synchronized(lock) {
+    fun updateCard(
+        cardId: String,
+        input: NewCardInput,
+        showCardholderNameOnFront: Boolean = false,
+    ): CardFront? = synchronized(lock) {
         val existingFronts = loadFronts()
         val existingIndex = existingFronts.indexOfFirst { it.id == cardId }
         if (existingIndex < 0) return null
@@ -159,10 +168,12 @@ class WalletRepository(
             rawTags = input.tags,
             existingTags = collectUniqueTags(existingFronts),
         )
+        val normalizedCardholderName = normalizeCardholderName(input.cardholderName)
         val updatedFront = existingFronts[existingIndex].copy(
             label = input.label,
             network = input.network,
             colorArgb = input.colorArgb,
+            cardholderName = if (showCardholderNameOnFront) normalizedCardholderName else null,
             tags = normalizedTags,
         )
 
@@ -337,6 +348,63 @@ class WalletRepository(
             plaintext.fill(0)
         }
     }
+
+    /**
+     * Decrypts only the normalized optional cardholder name for a single card without returning
+     * card number, expiry date, or CVV to callers.
+     */
+    fun decryptCardholderName(cardId: String, unlockedCipher: Cipher): String? =
+        normalizeCardholderName(decryptPaymentDetails(cardId, unlockedCipher).cardholderName)
+
+    /**
+     * Stores normalized cardholder names in encrypted card fronts after the owner authenticates
+     * to enable showing cardholder names on fronts. Payment envelopes remain untouched.
+     */
+    fun applyCardholderNamesOnFronts(namesByCardId: Map<String, String?>): List<CardFront> = synchronized(lock) {
+        val existingFronts = loadFronts()
+        var changed = false
+        val updatedFronts = existingFronts.map { front ->
+            if (!namesByCardId.containsKey(front.id)) {
+                front
+            } else {
+                val normalized = normalizeCardholderName(namesByCardId[front.id])
+                if (front.cardholderName != normalized) {
+                    changed = true
+                    front.copy(cardholderName = normalized)
+                } else {
+                    front
+                }
+            }
+        }
+        if (changed) {
+            writeFrontsAtomically(updatedFronts)
+        }
+        updatedFronts
+    }
+
+    /**
+     * Removes cardholder names from encrypted card fronts while keeping encrypted payment
+     * envelopes intact so saved names remain visible on the authenticated card back.
+     */
+    fun clearCardholderNamesOnFronts(): List<CardFront> = synchronized(lock) {
+        val existingFronts = loadFronts()
+        var changed = false
+        val updatedFronts = existingFronts.map { front ->
+            if (front.cardholderName != null) {
+                changed = true
+                front.copy(cardholderName = null)
+            } else {
+                front
+            }
+        }
+        if (changed) {
+            writeFrontsAtomically(updatedFronts)
+        }
+        updatedFronts
+    }
+
+    private fun normalizeCardholderName(raw: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun loadPaymentEnvelopes(): Map<String, EncryptedPaymentEnvelope> {
         if (!paymentsFile.exists()) return emptyMap()

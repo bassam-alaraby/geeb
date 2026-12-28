@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -17,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,13 +32,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.geeb.wallet.R
 import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.model.CardFront
+import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.model.collectUniqueTags
 import dev.geeb.wallet.model.countCardsWithTag
 import dev.geeb.wallet.model.tagKey
+import dev.geeb.wallet.security.VisibilityStatusNotice
 
 private data class RenameDialogState(
     val target: String,
@@ -44,8 +50,8 @@ private data class RenameDialogState(
 )
 
 /**
- * Wallet settings screen. Currently hosts shared tag management (rename and delete)
- * without touching encrypted payment details.
+ * Wallet settings screen. Hosts auth-gated card front visibility settings and shared tag
+ * management (rename and delete).
  */
 @Composable
 fun SettingsScreen(
@@ -53,12 +59,19 @@ fun SettingsScreen(
     onRenameTag: (oldName: String, newName: String) -> RenameTagResult,
     onDeleteTag: (tagName: String) -> Boolean,
     onClose: () -> Unit,
+    visibility: CardFrontVisibility = CardFrontVisibility(),
+    onRequestVisibilityChange: ((
+        requested: CardFrontVisibility,
+        onResult: (VisibilityStatusNotice?) -> Unit,
+    ) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val tags = remember(ownerCards) { collectUniqueTags(ownerCards) }
     var renameDialog by remember { mutableStateOf<RenameDialogState?>(null) }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
     var actionErrorRes by remember { mutableStateOf<Int?>(null) }
+    var visibilityNotice by remember { mutableStateOf<VisibilityStatusNotice?>(null) }
+    var isUpdatingVisibility by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onClose)
 
@@ -102,6 +115,28 @@ fun SettingsScreen(
                     .padding(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (onRequestVisibilityChange != null) {
+                    CardVisibilitySection(
+                        visibility = visibility,
+                        isUpdating = isUpdatingVisibility,
+                        notice = visibilityNotice,
+                        onToggle = { requested ->
+                            if (isUpdatingVisibility) return@CardVisibilitySection
+                            visibilityNotice = null
+                            isUpdatingVisibility = true
+                            onRequestVisibilityChange(requested) { notice ->
+                                isUpdatingVisibility = false
+                                visibilityNotice = notice
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+
                 Text(
                     text = stringResource(R.string.settings_tags_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -320,4 +355,158 @@ fun SettingsScreen(
             modifier = Modifier.testTag("delete_tag_dialog"),
         )
     }
+}
+
+@Composable
+private fun CardVisibilitySection(
+    visibility: CardFrontVisibility,
+    isUpdating: Boolean,
+    notice: VisibilityStatusNotice?,
+    onToggle: (CardFrontVisibility) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_visibility_section"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_visibility_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = stringResource(R.string.settings_visibility_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        notice?.let { currentNotice ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_visibility_notice"),
+            ) {
+                Text(
+                    text = stringResource(currentNotice.messageRes()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                )
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                VisibilityToggleRow(
+                    label = stringResource(R.string.visibility_field_card_label),
+                    checked = visibility.showCardLabel,
+                    enabled = !isUpdating,
+                    testTag = "visibility_toggle_card_label",
+                    onCheckedChange = { checked -> onToggle(visibility.copy(showCardLabel = checked)) },
+                )
+                VisibilityRowDivider()
+                VisibilityToggleRow(
+                    label = stringResource(R.string.visibility_field_network_logo),
+                    checked = visibility.showNetworkLogo,
+                    enabled = !isUpdating,
+                    testTag = "visibility_toggle_network_logo",
+                    onCheckedChange = { checked -> onToggle(visibility.copy(showNetworkLogo = checked)) },
+                )
+                VisibilityRowDivider()
+                VisibilityToggleRow(
+                    label = stringResource(R.string.visibility_field_chip),
+                    checked = visibility.showChip,
+                    enabled = !isUpdating,
+                    testTag = "visibility_toggle_chip",
+                    onCheckedChange = { checked -> onToggle(visibility.copy(showChip = checked)) },
+                )
+                VisibilityRowDivider()
+                VisibilityToggleRow(
+                    label = stringResource(R.string.visibility_field_tags),
+                    checked = visibility.showTags,
+                    enabled = !isUpdating,
+                    testTag = "visibility_toggle_tags",
+                    onCheckedChange = { checked -> onToggle(visibility.copy(showTags = checked)) },
+                )
+                VisibilityRowDivider()
+                VisibilityToggleRow(
+                    label = stringResource(R.string.visibility_field_cardholder_name),
+                    supportingText = stringResource(R.string.visibility_field_cardholder_hint),
+                    checked = visibility.showCardholderName,
+                    enabled = !isUpdating,
+                    testTag = "visibility_toggle_cardholder_name",
+                    onCheckedChange = { checked -> onToggle(visibility.copy(showCardholderName = checked)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisibilityToggleRow(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit,
+    supportingText: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (supportingText != null) {
+                Text(
+                    text = supportingText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun VisibilityRowDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+}
+
+private fun VisibilityStatusNotice.messageRes(): Int = when (this) {
+    VisibilityStatusNotice.AUTH_CANCELLED -> R.string.visibility_notice_cancelled
+    VisibilityStatusNotice.AUTH_FAILED -> R.string.visibility_notice_failed
+    VisibilityStatusNotice.SECURE_AUTH_UNAVAILABLE -> R.string.visibility_notice_auth_unavailable
+    VisibilityStatusNotice.KEY_INVALIDATED -> R.string.visibility_notice_key_invalidated
+    VisibilityStatusNotice.KEY_UNAVAILABLE -> R.string.visibility_notice_key_unavailable
+    VisibilityStatusNotice.DATA_ERROR -> R.string.visibility_notice_data_error
 }
