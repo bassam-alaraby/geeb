@@ -115,4 +115,207 @@ class RevealSessionControllerTest {
         controller.openCard("card-1")
         assertNull(controller.beginAuthentication("card-2"))
     }
+
+    @Test
+    fun hidesDetailsOnBackgroundAndResumesOnlyStrictlyBeforeReturnWindow() {
+        var nowMs = 1_000L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
+        controller.openCard("card-1")
+        val gen1 = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(gen1, sampleDetails())
+
+        // Leaving hides details immediately.
+        controller.onAppBackgrounded()
+        assertFalse(controller.state.isRevealed)
+        assertNull(controller.state.revealedDetails)
+        assertFalse(controller.state.resumedFromBackground)
+
+        // Repeated background call (e.g. onPause followed by onStop) preserves original start time.
+        nowMs = 11_000L
+        controller.onAppBackgrounded()
+        assertFalse(controller.state.isRevealed)
+
+        // Returning at 29_999ms after original backgrounding resumes the same card.
+        nowMs = 1_000L + RevealSessionController.RETURN_WINDOW_MS - 1L
+        controller.onAppResumed()
+        assertTrue(controller.state.isRevealed)
+        assertEquals("4000123456789010", controller.state.revealedDetails?.number)
+        assertTrue(controller.state.resumedFromBackground)
+
+        // Leaving again and returning at exactly 30_000ms stays locked and requires new auth.
+        val backgroundedAt = nowMs
+        controller.onAppBackgrounded()
+        assertFalse(controller.state.isRevealed)
+        nowMs = backgroundedAt + RevealSessionController.RETURN_WINDOW_MS
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+        assertNull(controller.state.revealedDetails)
+        assertFalse(controller.state.resumedFromBackground)
+        assertEquals("card-1", controller.state.centeredCardId)
+
+        // Subsequent return after expiry cannot revive the consumed session.
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+    }
+
+    @Test
+    fun lockScreenOffCloseAndSwitchingCardsCancelSuspendedReturnWindow() {
+        var nowMs = 0L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
+
+        fun revealAndBackground(cardId: String) {
+            controller.openCard(cardId)
+            val gen = controller.beginAuthentication(cardId)!!
+            controller.onAuthenticationSucceeded(gen, sampleDetails(cardId = cardId))
+            controller.onAppBackgrounded()
+            assertFalse(controller.state.isRevealed)
+        }
+
+        // lockImmediately cancels return window.
+        revealAndBackground("card-1")
+        nowMs = 5_000L
+        controller.lockImmediately()
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+
+        // Screen off cancels return window.
+        revealAndBackground("card-1")
+        nowMs = 10_000L
+        controller.onScreenOff()
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+
+        // Returning to the stack (closeCard) cancels return window.
+        revealAndBackground("card-1")
+        nowMs = 15_000L
+        controller.closeCard()
+        controller.openCard("card-1")
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+
+        // Opening a different card never transfers suspended access.
+        revealAndBackground("card-1")
+        nowMs = 20_000L
+        controller.openCard("card-2")
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+        assertEquals("card-2", controller.state.centeredCardId)
+    }
+
+    @Test
+    fun enforcesInactivityTimeoutAcrossForegroundAndOverlappingReturnWindow() {
+        var nowMs = 0L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
+
+        fun revealCard() {
+            controller.openCard("card-1")
+            val gen = controller.beginAuthentication("card-1")!!
+            controller.onAuthenticationSucceeded(gen, sampleDetails())
+            assertTrue(controller.state.isRevealed)
+        }
+
+        // Exact issue #5 overlapping scenario: idle 50s, leave, return 11s later -> locked.
+        revealCard()
+        assertEquals(RevealSessionController.INACTIVITY_TIMEOUT_MS, controller.remainingInactivityMs())
+        nowMs = 50_000L
+        controller.onAppBackgrounded()
+        nowMs = 61_000L
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+        assertNull(controller.remainingInactivityMs())
+
+        // Idle 50s, leave, return 9s later (t=59s) -> resumed WITHOUT resetting inactivity deadline.
+        nowMs = 100_000L
+        revealCard()
+        nowMs = 150_000L
+        controller.onAppBackgrounded()
+        nowMs = 159_000L
+        controller.onAppResumed()
+        assertTrue(controller.state.isRevealed)
+        assertTrue(controller.state.resumedFromBackground)
+        assertEquals(1_000L, controller.remainingInactivityMs())
+
+        // Still revealed at 59_999ms idle; locks at 60_000ms idle.
+        nowMs = 159_999L
+        assertFalse(controller.checkInactivity())
+        assertTrue(controller.state.isRevealed)
+        nowMs = 160_000L
+        assertTrue(controller.checkInactivity())
+        assertFalse(controller.state.isRevealed)
+
+        // User interaction before expiry refreshes the 60s inactivity window.
+        nowMs = 200_000L
+        revealCard()
+        nowMs = 245_000L
+        val prevVersion = controller.state.interactionVersion
+        controller.recordUserInteraction()
+        assertTrue(controller.state.interactionVersion > prevVersion)
+        assertEquals(60_000L, controller.remainingInactivityMs())
+        nowMs = 304_999L
+        assertFalse(controller.checkInactivity())
+        assertTrue(controller.state.isRevealed)
+
+        // User interaction at or after expiry locks immediately instead of reviving.
+        nowMs = 305_000L
+        controller.recordUserInteraction()
+        assertFalse(controller.state.isRevealed)
+        assertNull(controller.state.revealedDetails)
+
+        // Leaving when already expired does not create a resumable session.
+        nowMs = 400_000L
+        revealCard()
+        nowMs = 460_000L
+        controller.onAppBackgrounded()
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+    }
+
+    @Test
+    fun recordUserInteractionWhileLockedDoesNothing() {
+        var nowMs = 0L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
+        controller.openCard("card-1")
+        val initialVersion = controller.state.interactionVersion
+        nowMs = 5_000L
+        controller.recordUserInteraction()
+        assertEquals(initialVersion, controller.state.interactionVersion)
+        assertFalse(controller.state.isRevealed)
+        assertNull(controller.remainingInactivityMs())
+    }
+
+    @Test
+    fun repeatedBackgroundPreservesInteractionTimestampAndResumingAuthPromptStaysAlive() {
+        var nowMs = 0L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
+        controller.openCard("card-1")
+        val gen = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(gen, sampleDetails())
+
+        nowMs = 50_000L
+        controller.onAppBackgrounded()
+        nowMs = 52_000L
+        controller.onAppBackgrounded()
+        nowMs = 59_000L
+        controller.onAppResumed()
+        assertTrue(controller.state.isRevealed)
+        assertEquals(1_000L, controller.remainingInactivityMs())
+
+        // On resume during pending device-credential auth, prompt stays alive without leaking.
+        controller.closeCard()
+        controller.openCard("card-1")
+        val fallbackGen = controller.beginAuthentication("card-1")!!
+        controller.onAppBackgrounded()
+        controller.onAppResumed()
+        assertTrue(controller.state.isAuthenticating)
+        assertFalse(controller.state.isRevealed)
+        controller.onAuthenticationSucceeded(fallbackGen, sampleDetails())
+        assertTrue(controller.state.isRevealed)
+
+        // Clock moving backwards fails closed.
+        val revealedAt = nowMs
+        controller.onAppBackgrounded()
+        nowMs = revealedAt - 1L
+        controller.onAppResumed()
+        assertFalse(controller.state.isRevealed)
+    }
 }

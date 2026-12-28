@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -31,7 +32,9 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var repository: WalletRepository
     private lateinit var authenticator: CardAuthenticator
-    private val revealController = RevealSessionController()
+    private val revealController = RevealSessionController(
+        elapsedRealtimeMs = SystemClock::elapsedRealtime,
+    )
     private var ownerCards by mutableStateOf<List<CardFront>>(emptyList())
     private var walletLoadError by mutableStateOf(false)
 
@@ -74,6 +77,11 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        revealController.onAppResumed()
     }
 
     override fun onPause() {
