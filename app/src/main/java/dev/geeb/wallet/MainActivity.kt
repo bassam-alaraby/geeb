@@ -15,34 +15,41 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import dev.geeb.wallet.data.CardVisibilityStore
 import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.demo.DemoCards
 import dev.geeb.wallet.model.CardFront
+import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.security.AndroidBiometricCardAuthenticator
 import dev.geeb.wallet.security.AndroidKeystoreFrontCipher
 import dev.geeb.wallet.security.AndroidKeystorePaymentKeyProtector
 import dev.geeb.wallet.security.AndroidSecureClipboardBackend
 import dev.geeb.wallet.security.CardAuthenticator
 import dev.geeb.wallet.security.CardCopyField
+import dev.geeb.wallet.security.CardVisibilityCoordinator
 import dev.geeb.wallet.security.DeviceAuthResult
 import dev.geeb.wallet.security.MainLooperCleanupScheduler
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.security.RevealStatusNotice
 import dev.geeb.wallet.security.SecureClipboardController
+import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
 
 class MainActivity : FragmentActivity() {
 
     private lateinit var repository: WalletRepository
+    private lateinit var visibilityStore: CardVisibilityStore
+    private lateinit var visibilityCoordinator: CardVisibilityCoordinator
     private lateinit var authenticator: CardAuthenticator
     private lateinit var clipboardController: SecureClipboardController
     private val revealController = RevealSessionController(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
     private var ownerCards by mutableStateOf<List<CardFront>>(emptyList())
+    private var cardVisibility by mutableStateOf(CardFrontVisibility())
     private var walletLoadError by mutableStateOf(false)
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -59,12 +66,35 @@ class MainActivity : FragmentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
 
+        val paymentKeyProtector = AndroidKeystorePaymentKeyProtector(this)
         repository = WalletRepository(
             storageDir = noBackupFilesDir,
             frontCipher = AndroidKeystoreFrontCipher(),
-            paymentKeyProtector = AndroidKeystorePaymentKeyProtector(this),
+            paymentKeyProtector = paymentKeyProtector,
         )
+        visibilityStore = CardVisibilityStore(noBackupFilesDir)
+        cardVisibility = visibilityStore.load()
         authenticator = AndroidBiometricCardAuthenticator(this)
+        visibilityCoordinator = CardVisibilityCoordinator(
+            repository = repository,
+            visibilityStore = visibilityStore,
+            isSecureAuthAvailable = paymentKeyProtector::isSecureAuthAvailable,
+            requiresPerOperationAuth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+            authenticator = authenticator,
+            prompts = VisibilityPromptText(
+                title = getString(R.string.visibility_auth_prompt_title),
+                subtitleGeneral = getString(R.string.visibility_auth_prompt_subtitle),
+                subtitleClearNames = getString(R.string.visibility_auth_prompt_clear_names),
+                subtitleSyncSingleCard = getString(R.string.visibility_auth_prompt_sync_single),
+                subtitleSyncCardProgress = getString(R.string.visibility_auth_prompt_sync_progress),
+            ),
+            onStateApplied = { updatedVisibility, updatedFronts ->
+                cardVisibility = updatedVisibility
+                if (updatedFronts != null) {
+                    ownerCards = updatedFronts
+                }
+            },
+        )
         val appContext = applicationContext
         clipboardController = SecureClipboardController(
             backend = AndroidSecureClipboardBackend(appContext),
@@ -80,14 +110,21 @@ class MainActivity : FragmentActivity() {
                 WalletScreen(
                     ownerCards = ownerCards,
                     demoCards = DemoCards.entries,
+                    visibility = cardVisibility,
                     walletLoadError = walletLoadError,
                     onAddCard = { input ->
-                        val saved = repository.saveCard(input)
+                        val saved = repository.saveCard(
+                            input = input,
+                            showCardholderNameOnFront = cardVisibility.showCardholderName,
+                        )
                         ownerCards = ownerCards + saved
                     },
                     onUpdateCard = { cardId, input ->
-                        val updated = repository.updateCard(cardId, input)
-                            ?: throw WalletStorageException.PaymentRecordMissing(cardId)
+                        val updated = repository.updateCard(
+                            cardId = cardId,
+                            input = input,
+                            showCardholderNameOnFront = cardVisibility.showCardholderName,
+                        ) ?: throw WalletStorageException.PaymentRecordMissing(cardId)
                         ownerCards = ownerCards.map { card -> if (card.id == updated.id) updated else card }
                     },
                     revealController = revealController,
@@ -107,6 +144,14 @@ class MainActivity : FragmentActivity() {
                             ownerCards = repository.loadFronts()
                         }
                         deleted
+                    },
+                    onRequestVisibilityChange = { requested, onResult ->
+                        visibilityCoordinator.requestVisibilityChange(
+                            current = cardVisibility,
+                            requested = requested,
+                            cards = ownerCards,
+                            onResult = onResult,
+                        )
                     },
                 )
             }

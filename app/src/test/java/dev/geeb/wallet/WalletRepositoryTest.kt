@@ -817,4 +817,196 @@ class WalletRepositoryTest {
             afterDelete.decryptPaymentDetails(untaggedCard.id, afterDelete.prepareRevealCipher()).number,
         )
     }
+
+    @Test
+    fun syncsAndClearsCardholderNamesOnFrontsWhilePreservingPaymentsAndV1Compatibility() {
+        val dir = tempFolder.newFolder("wallet-cardholder-sync")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val namedCard = repo.saveCard(
+            NewCardInput(
+                label = "Travel Card",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+                cardholderName = "  Amira Hassan  ",
+                cvv = "432",
+            ),
+        )
+        val namelessCard = repo.saveCard(
+            NewCardInput(
+                label = "Plain Card",
+                number = "5555444433339002",
+                expiryMonth = 12,
+                expiryYear = 28,
+                cardholderName = null,
+            ),
+        )
+        val v1Card = repo.saveCard(
+            NewCardInput(
+                label = "Legacy Card",
+                number = "4111111111119003",
+                expiryMonth = 5,
+                expiryYear = 30,
+            ),
+        )
+
+        // Replace v1Card with a v1 payment record (no optional fields).
+        val v1Plaintext = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1)
+                out.writeUTF("4111111111119003")
+                out.writeInt(5)
+                out.writeInt(30)
+            }
+            baos.toByteArray()
+        }
+        val v1Envelope = PaymentEnvelopeCipher.encrypt(
+            cardId = v1Card.id,
+            plaintext = v1Plaintext,
+            wrapDek = paymentProtector::wrapDek,
+        )
+        val currentPayments = dir.resolve("wallet_payments.enc").readBytes()
+        val parsedPayments = java.io.DataInputStream(java.io.ByteArrayInputStream(currentPayments)).use { input ->
+            assertEquals(1, input.readInt())
+            val count = input.readInt()
+            val map = LinkedHashMap<String, dev.geeb.wallet.security.EncryptedPaymentEnvelope>()
+            repeat(count) {
+                val id = input.readUTF()
+                val version = input.readInt()
+                val wrappedDek = ByteArray(input.readInt()).also { input.readFully(it) }
+                val iv = ByteArray(input.readInt()).also { input.readFully(it) }
+                val ct = ByteArray(input.readInt()).also { input.readFully(it) }
+                map[id] = dev.geeb.wallet.security.EncryptedPaymentEnvelope(version, wrappedDek, iv, ct)
+            }
+            map
+        }
+        parsedPayments[v1Card.id] = v1Envelope
+        dir.resolve("wallet_payments.enc").writeBytes(
+            ByteArrayOutputStream().use { baos ->
+                DataOutputStream(baos).use { out ->
+                    out.writeInt(1)
+                    out.writeInt(parsedPayments.size)
+                    for ((id, env) in parsedPayments) {
+                        out.writeUTF(id)
+                        out.writeInt(env.version)
+                        out.writeInt(env.wrappedDek.size)
+                        out.write(env.wrappedDek)
+                        out.writeInt(env.iv.size)
+                        out.write(env.iv)
+                        out.writeInt(env.ciphertext.size)
+                        out.write(env.ciphertext)
+                    }
+                }
+                baos.toByteArray()
+            },
+        )
+
+        // Default OFF leaves cardholderName null on every front.
+        assertTrue(repo.loadFronts().all { it.cardholderName == null })
+        assertEquals(
+            "Amira Hassan",
+            repo.decryptCardholderName(namedCard.id, repo.prepareRevealCipher()),
+        )
+        assertNull(repo.decryptCardholderName(namelessCard.id, repo.prepareRevealCipher()))
+        assertNull(repo.decryptCardholderName(v1Card.id, repo.prepareRevealCipher()))
+
+        // Sync ON using unlocked cipher populates only cards that have a saved name.
+        val synced = repo.applyCardholderNamesOnFronts(
+            mapOf(
+                namedCard.id to "  Amira Hassan  ",
+                namelessCard.id to "   ",
+                v1Card.id to null,
+            ),
+        )
+        assertEquals("Amira Hassan", synced.first { it.id == namedCard.id }.cardholderName)
+        assertNull(synced.first { it.id == namelessCard.id }.cardholderName)
+        assertNull(synced.first { it.id == v1Card.id }.cardholderName)
+
+        // Persisted across cold start without touching payment key when reading fronts.
+        val accessCountBeforeLoad = paymentProtector.paymentAccessCount
+        val reloadedOn = WalletRepository(dir, frontCipher, paymentProtector).loadFronts()
+        assertEquals("Amira Hassan", reloadedOn.first { it.id == namedCard.id }.cardholderName)
+        assertNull(reloadedOn.first { it.id == namelessCard.id }.cardholderName)
+        assertEquals(accessCountBeforeLoad, paymentProtector.paymentAccessCount)
+
+        // Turning OFF clears cardholderName from wallet_fronts.enc while keeping wallet_payments.enc untouched.
+        val accessCountBeforeClear = paymentProtector.paymentAccessCount
+        val paymentsBeforeClear = dir.resolve("wallet_payments.enc").readBytes()
+        val cleared = repo.clearCardholderNamesOnFronts()
+        assertTrue(cleared.all { it.cardholderName == null })
+        assertEquals(accessCountBeforeClear, paymentProtector.paymentAccessCount)
+        assertTrue(paymentsBeforeClear.contentEquals(dir.resolve("wallet_payments.enc").readBytes()))
+
+        // Encrypted front file must not retain the cardholder name once cleared.
+        val frontFile = dir.resolve("wallet_fronts.enc").readBytes()
+        val frontBlobInput = java.io.DataInputStream(java.io.ByteArrayInputStream(frontFile))
+        frontBlobInput.readInt()
+        val iv = ByteArray(frontBlobInput.readInt()).also { frontBlobInput.readFully(it) }
+        val ct = ByteArray(frontBlobInput.readInt()).also { frontBlobInput.readFully(it) }
+        val decryptedFrontsText = frontCipher.decrypt(EncryptedBlob(iv, ct)).toString(Charsets.UTF_8)
+        assertFalse(decryptedFrontsText.contains("Amira Hassan"))
+
+        // Authenticated back still has the preserved name.
+        val detailsAfterClear = WalletRepository(dir, frontCipher, paymentProtector)
+            .decryptPaymentDetails(namedCard.id, repo.prepareRevealCipher())
+        assertEquals("  Amira Hassan  ", detailsAfterClear.cardholderName)
+        assertEquals("432", detailsAfterClear.cvv)
+    }
+
+    @Test
+    fun saveAndUpdateRespectShowCardholderNameOnFrontFlag() {
+        val dir = tempFolder.newFolder("wallet-cardholder-save-update")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val savedVisible = repo.saveCard(
+            NewCardInput(
+                label = "Visible Name",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+                cardholderName = "  Karim Nabil ",
+            ),
+            showCardholderNameOnFront = true,
+        )
+        assertEquals("Karim Nabil", savedVisible.cardholderName)
+
+        val updatedHidden = repo.updateCard(
+            cardId = savedVisible.id,
+            input = NewCardInput(
+                label = "Visible Name",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+                cardholderName = "Nadia Samir",
+            ),
+            showCardholderNameOnFront = false,
+        )
+        assertNull(updatedHidden?.cardholderName)
+        assertEquals(
+            "Nadia Samir",
+            repo.decryptPaymentDetails(savedVisible.id, repo.prepareRevealCipher()).cardholderName,
+        )
+
+        val updatedVisible = repo.updateCard(
+            cardId = savedVisible.id,
+            input = NewCardInput(
+                label = "Visible Name",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+                cardholderName = "Nadia Samir",
+            ),
+            showCardholderNameOnFront = true,
+        )
+        assertEquals("Nadia Samir", updatedVisible?.cardholderName)
+        assertEquals(
+            "Nadia Samir",
+            WalletRepository(dir, frontCipher, paymentProtector).loadFronts().single().cardholderName,
+        )
+    }
 }

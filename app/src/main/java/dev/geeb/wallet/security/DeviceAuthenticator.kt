@@ -20,6 +20,12 @@ interface CardAuthenticator {
         decryptCipher: Cipher?,
         onResult: (DeviceAuthResult) -> Unit,
     )
+
+    fun authenticateWithoutCrypto(
+        title: String,
+        subtitle: String,
+        onResult: (DeviceAuthResult) -> Unit,
+    ) = authenticate(title = title, subtitle = subtitle, decryptCipher = null, onResult = onResult)
 }
 
 /**
@@ -39,6 +45,38 @@ class AndroidBiometricCardAuthenticator(
         decryptCipher: Cipher?,
         onResult: (DeviceAuthResult) -> Unit,
     ) {
+        val useCryptoObject = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        if (useCryptoObject && decryptCipher == null) {
+            onResult(DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED))
+            return
+        }
+        launchPrompt(
+            title = title,
+            subtitle = subtitle,
+            cryptoCipher = if (useCryptoObject) decryptCipher else null,
+            onResult = onResult,
+        )
+    }
+
+    override fun authenticateWithoutCrypto(
+        title: String,
+        subtitle: String,
+        onResult: (DeviceAuthResult) -> Unit,
+    ) {
+        launchPrompt(
+            title = title,
+            subtitle = subtitle,
+            cryptoCipher = null,
+            onResult = onResult,
+        )
+    }
+
+    private fun launchPrompt(
+        title: String,
+        subtitle: String,
+        cryptoCipher: Cipher?,
+        onResult: (DeviceAuthResult) -> Unit,
+    ) {
         var delivered = false
         fun deliver(result: DeviceAuthResult) {
             if (delivered) return
@@ -46,19 +84,14 @@ class AndroidBiometricCardAuthenticator(
             onResult(result)
         }
 
-        val useCryptoObject = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-        if (useCryptoObject && decryptCipher == null) {
-            deliver(DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED))
-            return
-        }
-
+        val expectCryptoObject = cryptoCipher != null
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
             activity,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    if (useCryptoObject) {
+                    if (expectCryptoObject) {
                         val cipher = result.cryptoObject?.cipher
                         if (cipher != null) {
                             deliver(DeviceAuthResult.Succeeded(cipher))
@@ -101,8 +134,8 @@ class AndroidBiometricCardAuthenticator(
             )
             .build()
 
-        if (useCryptoObject && decryptCipher != null) {
-            prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(decryptCipher))
+        if (cryptoCipher != null) {
+            prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cryptoCipher))
         } else {
             prompt.authenticate(promptInfo)
         }
