@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -18,6 +20,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.geeb.wallet.R
 import dev.geeb.wallet.data.RenameTagResult
+import dev.geeb.wallet.model.AppThemeMode
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.model.collectUniqueTags
@@ -64,6 +68,8 @@ fun SettingsScreen(
         requested: CardFrontVisibility,
         onResult: (VisibilityStatusNotice?) -> Unit,
     ) -> Unit)? = null,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val tags = remember(ownerCards) { collectUniqueTags(ownerCards) }
@@ -247,6 +253,13 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+
+                if (onThemeModeChange != null) {
+                    ThemeSettingsSection(
+                        selectedMode = themeMode,
+                        onSelectMode = onThemeModeChange,
+                    )
                 }
             }
         }
@@ -444,6 +457,88 @@ private fun CardVisibilitySection(
                     testTag = "visibility_toggle_cardholder_name",
                     onCheckedChange = { checked -> onToggle(visibility.copy(showCardholderName = checked)) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSettingsSection(
+    selectedMode: AppThemeMode,
+    onSelectMode: (AppThemeMode) -> Unit,
+) {
+    val options = listOf(
+        Triple(AppThemeMode.SYSTEM, R.string.theme_mode_system, R.string.theme_mode_system_description),
+        Triple(AppThemeMode.LIGHT, R.string.theme_mode_light, R.string.theme_mode_light_description),
+        Triple(AppThemeMode.DARK, R.string.theme_mode_dark, R.string.theme_mode_dark_description),
+    )
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .testTag("settings_theme_section"),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_theme_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = stringResource(R.string.settings_theme_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+            ) {
+                options.forEachIndexed { index, (mode, titleRes, descriptionRes) ->
+                    val isSelected = mode == selectedMode
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { onSelectMode(mode) },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("theme_option_${mode.storageValue}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = null,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(descriptionRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (index < options.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
             }
         }
     }

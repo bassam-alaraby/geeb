@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import dev.geeb.wallet.model.AppThemeMode
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF1B5E3F),
@@ -101,7 +102,8 @@ private val GeebTypography = Typography(
 
 @Composable
 fun GeebTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    darkTheme: Boolean = themeMode.isDark(isSystemInDarkTheme()),
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

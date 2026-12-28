@@ -164,4 +164,14 @@
     <string name="visibility_notice_key_invalidated">Settings could not be applied because the security key is no longer valid.</string>
     <string name="visibility_notice_key_unavailable">Settings could not be applied because the security key is unavailable.</string>
     <string name="visibility_notice_data_error">Card visibility settings could not be updated.</string>
+
+    <!-- Reorder & theme (#13) -->
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_description">Choose how Geeb appears. Changing the theme does not alter your cards or require unlocking.</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_system_description">Follow your device theme</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_light_description">Always use light appearance</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_dark_description">Always use dark appearance</string>
 </resources>

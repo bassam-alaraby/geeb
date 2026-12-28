@@ -3,10 +3,12 @@ package dev.geeb.wallet.ui.wallet
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -40,9 +42,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -62,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -81,6 +89,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import dev.geeb.wallet.R
 import dev.geeb.wallet.data.RenameTagResult
+import dev.geeb.wallet.model.AppThemeMode
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.model.CardPaymentDetails
@@ -152,6 +161,9 @@ fun WalletScreen(
         requested: CardFrontVisibility,
         onResult: (VisibilityStatusNotice?) -> Unit,
     ) -> Unit)? = null,
+    onReorderCards: ((orderedIds: List<String>) -> Unit)? = null,
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
     currentMonth: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
@@ -315,6 +327,8 @@ fun WalletScreen(
                 deleted
             },
             onClose = { isSettingsOpen = false },
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange,
             modifier = modifier,
         )
         return
@@ -443,6 +457,11 @@ fun WalletScreen(
                         visibility = visibility,
                         activeCardId = inspection?.cardId,
                         stackTransitionProgress = progress,
+                        reorderEnabled = !isDemoMode &&
+                            selectedTag == null &&
+                            onReorderCards != null &&
+                            visibleCards.size > 1,
+                        onReorderCards = onReorderCards,
                         onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
                         onCardTap = { card ->
                             if (inspection == null) {
@@ -1003,25 +1022,57 @@ private fun CardStack(
     visibility: CardFrontVisibility,
     activeCardId: String?,
     stackTransitionProgress: Float,
+    reorderEnabled: Boolean,
+    onReorderCards: ((List<String>) -> Unit)?,
     onSlotPositioned: (String, Rect) -> Unit,
     onCardTap: (CardFront) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val inspectLabel = stringResource(R.string.card_accessibility_action_inspect)
+    val density = LocalDensity.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val peekPx = with(density) { CardPeekHeight.toPx() }
+    val canDrag = reorderEnabled && activeCardId == null
+
+    var draggingCardId by remember { mutableStateOf<String?>(null) }
+    var dragStartIndex by remember { mutableIntStateOf(0) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var workingOrder by remember { mutableStateOf<List<String>?>(null) }
+
+    val currentCards by rememberUpdatedState(cards)
+    val currentOnReorder by rememberUpdatedState(onReorderCards)
+
+    LaunchedEffect(canDrag) {
+        if (!canDrag) {
+            draggingCardId = null
+            workingOrder = null
+            dragOffsetY = 0f
+        }
+    }
+
+    val displayedCards = remember(cards, workingOrder, draggingCardId) {
+        val activeOrder = if (draggingCardId != null) workingOrder else null
+        if (activeOrder == null) {
+            cards
+        } else {
+            val byId = cards.associateBy { it.id }
+            activeOrder.mapNotNull { byId[it] }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState(), enabled = draggingCardId == null)
             .padding(horizontal = HorizontalScreenPadding)
             .padding(top = 4.dp, bottom = 96.dp)
             .testTag("card_stack"),
     ) {
         val cardWidth = maxWidth
         val cardHeight = cardWidth / CARD_ASPECT_RATIO
-        val totalHeight = if (cards.isEmpty()) {
+        val totalHeight = if (displayedCards.isEmpty()) {
             0.dp
         } else {
-            cardHeight + CardPeekHeight * (cards.size - 1)
+            cardHeight + CardPeekHeight * (displayedCards.size - 1)
         }
 
         Box(
@@ -1029,47 +1080,130 @@ private fun CardStack(
                 .width(cardWidth)
                 .height(totalHeight),
         ) {
-            cards.forEachIndexed { index, card ->
-                val isFloating = card.id == activeCardId
-                val slotAlpha = if (isFloating) 0f else lerp(1f, 0.35f, stackTransitionProgress)
-                val slotScale = if (isFloating) 1f else lerp(1f, 0.95f, stackTransitionProgress)
-                val slotTop = CardPeekHeight * index
-
-                CardFrontView(
-                    card = card,
-                    visibility = visibility,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = slotTop)
-                        .zIndex(index.toFloat())
-                        .onGloballyPositioned { coordinates ->
-                            onSlotPositioned(
-                                card.id,
-                                Rect(
-                                    offset = coordinates.positionInRoot(),
-                                    size = coordinates.size.toSize(),
-                                ),
+            displayedCards.forEachIndexed { index, card ->
+                key(card.id) {
+                    val isFloating = card.id == activeCardId
+                    val isDragged = card.id == draggingCardId
+                    val slotAlpha = if (isFloating) 0f else lerp(1f, 0.35f, stackTransitionProgress)
+                    val slotScale = when {
+                        isDragged -> 1.03f
+                        isFloating -> 1f
+                        else -> lerp(1f, 0.95f, stackTransitionProgress)
+                    }
+                    val targetSlotTop = CardPeekHeight * index
+                    val animatedSlotTop by animateDpAsState(
+                        targetValue = targetSlotTop,
+                        label = "card_slot_top",
+                    )
+                    val visualOffsetYPx = if (isDragged) {
+                        (dragStartIndex * peekPx).roundToInt()
+                    } else {
+                        with(density) { animatedSlotTop.roundToPx() }
+                    }
+                    val dragModifier = if (canDrag) {
+                        Modifier.pointerInput(card.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    val initialOrder = currentCards.map { it.id }
+                                    val startIdx = initialOrder.indexOf(card.id)
+                                    if (startIdx >= 0) {
+                                        draggingCardId = card.id
+                                        dragStartIndex = startIdx
+                                        dragOffsetY = 0f
+                                        workingOrder = initialOrder
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    val order = workingOrder ?: return@detectDragGesturesAfterLongPress
+                                    val maxOffsetPx = (order.lastIndex.coerceAtLeast(0)) * peekPx
+                                    val clampedY = (dragStartIndex * peekPx + dragOffsetY + dragAmount.y)
+                                        .coerceIn(0f, maxOffsetPx)
+                                    dragOffsetY = clampedY - dragStartIndex * peekPx
+                                    val targetIndex = (clampedY / peekPx)
+                                        .roundToInt()
+                                        .coerceIn(0, order.lastIndex)
+                                    val currentIndex = order.indexOf(card.id)
+                                    if (currentIndex >= 0 && targetIndex != currentIndex) {
+                                        val nextOrder = order.toMutableList()
+                                        nextOrder.removeAt(currentIndex)
+                                        nextOrder.add(targetIndex, card.id)
+                                        workingOrder = nextOrder
+                                    }
+                                },
+                                onDragEnd = {
+                                    val finalOrder = workingOrder
+                                    val originalOrder = currentCards.map { it.id }
+                                    draggingCardId = null
+                                    workingOrder = null
+                                    dragOffsetY = 0f
+                                    if (finalOrder != null && finalOrder != originalOrder) {
+                                        currentOnReorder?.invoke(finalOrder)
+                                    }
+                                },
+                                onDragCancel = {
+                                    draggingCardId = null
+                                    workingOrder = null
+                                    dragOffsetY = 0f
+                                },
                             )
                         }
-                        .graphicsLayer {
-                            alpha = slotAlpha
-                            scaleX = slotScale
-                            scaleY = slotScale
-                        }
-                        .shadow(
-                            elevation = (4 + index * 2).dp,
-                            shape = RoundedCornerShape(CardCornerRadius),
-                            clip = false,
+                    } else {
+                        Modifier
+                    }
+
+                    // Keep the gesture anchor fixed at its starting slot so pointer deltas never oscillate.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset { IntOffset(x = 0, y = visualOffsetYPx) }
+                            .zIndex(if (isDragged) displayedCards.size.toFloat() + 1f else index.toFloat())
+                            .then(dragModifier),
+                    ) {
+                        CardFrontView(
+                            card = card,
+                            visibility = visibility,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset {
+                                    IntOffset(
+                                        x = 0,
+                                        y = if (isDragged) dragOffsetY.roundToInt() else 0,
+                                    )
+                                }
+                                .onGloballyPositioned { coordinates ->
+                                    onSlotPositioned(
+                                        card.id,
+                                        Rect(
+                                            offset = coordinates.positionInRoot(),
+                                            size = coordinates.size.toSize(),
+                                        ),
+                                    )
+                                }
+                                .graphicsLayer {
+                                    alpha = slotAlpha
+                                    scaleX = slotScale
+                                    scaleY = slotScale
+                                }
+                                .shadow(
+                                    elevation = if (isDragged) 16.dp else (4 + index * 2).dp,
+                                    shape = RoundedCornerShape(CardCornerRadius),
+                                    clip = false,
+                                )
+                                .clickable(
+                                    enabled = activeCardId == null && draggingCardId == null,
+                                    role = Role.Button,
+                                    onClickLabel = inspectLabel,
+                                ) {
+                                    if (draggingCardId == null) {
+                                        onCardTap(card)
+                                    }
+                                }
+                                .testTag("card_front_${card.id}"),
                         )
-                        .clickable(
-                            enabled = activeCardId == null,
-                            role = Role.Button,
-                            onClickLabel = inspectLabel,
-                        ) {
-                            onCardTap(card)
-                        }
-                        .testTag("card_front_${card.id}"),
-                )
+                    }
+                }
             }
         }
     }
