@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APK_PATH="${1:-app/build/outputs/apk/debug/app-debug.apk}"
+SDK_DIR="${ANDROID_HOME:-${HOME}/Android/Sdk}"
+
+if [[ ! -f "$APK_PATH" ]]; then
+  echo "ERROR: APK not found at $APK_PATH" >&2
+  exit 1
+fi
+
+AAPT2="$(find "$SDK_DIR/build-tools" -maxdepth 2 -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+if [[ -z "$AAPT2" ]]; then
+  echo "ERROR: aapt2 not found under $SDK_DIR/build-tools" >&2
+  exit 1
+fi
+
+echo "Checking APK: $APK_PATH"
+echo "Using aapt2: $AAPT2"
+
+PERMISSIONS="$("$AAPT2" dump permissions "$APK_PATH")"
+echo "--- Declared permissions ---"
+echo "$PERMISSIONS"
+
+for FORBIDDEN in \
+  "android.permission.INTERNET" \
+  "android.permission.ACCESS_NETWORK_STATE" \
+  "android.permission.ACCESS_WIFI_STATE" \
+  "com.google.android.gms" \
+  "com.google.android.finsky"; do
+  if echo "$PERMISSIONS" | grep -q "$FORBIDDEN"; then
+    echo "FAIL: Forbidden permission found: $FORBIDDEN" >&2
+    exit 1
+  fi
+done
+
+MANIFEST_XML="$("$AAPT2" dump xmltree --file AndroidManifest.xml "$APK_PATH")"
+
+if echo "$MANIFEST_XML" | grep -qE 'allowBackup.*=0xffffffff|allowBackup.*=true'; then
+  echo "FAIL: android:allowBackup must be false" >&2
+  exit 1
+fi
+
+if ! echo "$MANIFEST_XML" | grep -q 'allowBackup'; then
+  echo 'FAIL: android:allowBackup="false" must be explicitly set' >&2
+  exit 1
+fi
+
+if ! echo "$MANIFEST_XML" | grep -q 'dataExtractionRules'; then
+  echo "FAIL: android:dataExtractionRules must be configured" >&2
+  exit 1
+fi
+
+for FORBIDDEN_TOKEN in \
+  "firebase" \
+  "com.google.android.gms" \
+  "analytics" \
+  "crashlytics" \
+  "sentry" \
+  "okhttp" \
+  "retrofit"; do
+  if echo "$MANIFEST_XML" | grep -iq "$FORBIDDEN_TOKEN"; then
+    echo "FAIL: Unexpected online/analytics component in manifest: $FORBIDDEN_TOKEN" >&2
+    exit 1
+  fi
+done
+
+echo "--- APK badging summary ---"
+"$AAPT2" dump badging "$APK_PATH" | grep -E '^(package:|application-label:|application-icon-|launchable-activity:|sdkVersion:|targetSdkVersion:)'
+
+echo "PASS: Package omits internet permissions, backup is disabled, and no online/analytics components were found."
