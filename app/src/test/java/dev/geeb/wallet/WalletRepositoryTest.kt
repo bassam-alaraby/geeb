@@ -495,6 +495,140 @@ class WalletRepositoryTest {
     }
 
     @Test
+    fun updatesExistingCardInPlaceAcrossRestartWithoutDuplicatingOrDroppingUntouchedValues() {
+        val dir = tempFolder.newFolder("wallet-update")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val travel = repo.saveCard(
+            NewCardInput(
+                label = "Travel card",
+                number = "4000123456789010",
+                expiryMonth = 8,
+                expiryYear = 29,
+                network = CardNetwork.VISA,
+                colorArgb = 0xFF1E3A5FL,
+                cardholderName = "Amira Hassan",
+                cvv = "432",
+                tags = listOf("Travel", "Debit"),
+            ),
+        )
+        val daily = repo.saveCard(
+            NewCardInput(
+                label = "Daily card",
+                number = "5555444433332222",
+                expiryMonth = 12,
+                expiryYear = 28,
+                network = CardNetwork.MASTERCARD,
+                colorArgb = 0xFF3E5F47L,
+                cardholderName = "Karim Nabil",
+                cvv = "876",
+                tags = listOf("Debit"),
+            ),
+        )
+
+        val updated = repo.updateCard(
+            cardId = travel.id,
+            input = NewCardInput(
+                label = "Renamed card",
+                number = "4000123456789999",
+                expiryMonth = 1,
+                expiryYear = 30,
+                network = CardNetwork.MEEZA,
+                colorArgb = travel.colorArgb,
+                cardholderName = "Updated Name",
+                cvv = "007",
+                tags = listOf("debit", "Prepaid"),
+            ),
+        )
+        assertEquals(
+            travel.copy(
+                label = "Renamed card",
+                network = CardNetwork.MEEZA,
+                tags = listOf("Debit", "Prepaid"),
+            ),
+            updated,
+        )
+        assertEquals(listOf(travel.id, daily.id), repo.loadFronts().map { it.id })
+        assertNull(
+            repo.updateCard(
+                cardId = "missing-card",
+                input = NewCardInput(
+                    label = "Missing",
+                    number = "4000123456789010",
+                    expiryMonth = 1,
+                    expiryYear = 30,
+                ),
+            ),
+        )
+
+        val restarted = WalletRepository(dir, frontCipher, paymentProtector)
+        assertEquals(listOf(updated, daily), restarted.loadFronts())
+
+        val updatedDetails = restarted.decryptPaymentDetails(travel.id, restarted.prepareRevealCipher())
+        assertEquals("4000123456789999", updatedDetails.number)
+        assertEquals("01/30", updatedDetails.formattedExpiry())
+        assertEquals("Updated Name", updatedDetails.cardholderName)
+        assertEquals("007", updatedDetails.cvv)
+
+        val untouchedDetails = restarted.decryptPaymentDetails(daily.id, restarted.prepareRevealCipher())
+        assertEquals("5555444433332222", untouchedDetails.number)
+        assertEquals("12/28", untouchedDetails.formattedExpiry())
+        assertEquals("Karim Nabil", untouchedDetails.cardholderName)
+        assertEquals("876", untouchedDetails.cvv)
+    }
+
+    @Test
+    fun rollsBackPaymentEnvelopeWhenFrontWriteFailsDuringUpdate() {
+        val dir = tempFolder.newFolder("wallet-update-rollback")
+        var failNextEncrypt = false
+        val delegateCipher = FakeFrontCipher()
+        val flakyFrontCipher = object : FrontCipher {
+            override fun encrypt(plaintext: ByteArray): EncryptedBlob {
+                if (failNextEncrypt) throw WalletStorageException.KeyUnavailable()
+                return delegateCipher.encrypt(plaintext)
+            }
+
+            override fun decrypt(blob: EncryptedBlob): ByteArray = delegateCipher.decrypt(blob)
+        }
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, flakyFrontCipher, paymentProtector)
+        val original = repo.saveCard(
+            NewCardInput(
+                label = "Original",
+                number = "4000123456789010",
+                expiryMonth = 8,
+                expiryYear = 29,
+                cardholderName = "Amira Hassan",
+                cvv = "432",
+            ),
+        )
+
+        failNextEncrypt = true
+        assertThrows(WalletStorageException.KeyUnavailable::class.java) {
+            repo.updateCard(
+                original.id,
+                NewCardInput(
+                    label = "Changed",
+                    number = "5555444433332222",
+                    expiryMonth = 1,
+                    expiryYear = 30,
+                    cardholderName = "Karim Nabil",
+                    cvv = "876",
+                ),
+            )
+        }
+
+        val restarted = WalletRepository(dir, delegateCipher, paymentProtector)
+        assertEquals(listOf(original), restarted.loadFronts())
+        val details = restarted.decryptPaymentDetails(original.id, restarted.prepareRevealCipher())
+        assertEquals("4000123456789010", details.number)
+        assertEquals("Amira Hassan", details.cardholderName)
+        assertEquals("432", details.cvv)
+    }
+
+    @Test
     fun rollsBackPaymentEnvelopeWhenFrontWriteFailsDuringDelete() {
         val dir = tempFolder.newFolder("wallet-delete-rollback")
         var failNextEncrypt = false

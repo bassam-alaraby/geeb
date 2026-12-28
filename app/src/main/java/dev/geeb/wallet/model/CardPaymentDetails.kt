@@ -1,5 +1,7 @@
 package dev.geeb.wallet.model
 
+import java.time.YearMonth
+
 const val DEFAULT_CARD_COLOR_ARGB: Long = 0xFF1B5E3FL
 
 /**
@@ -45,6 +47,7 @@ fun validateNewCardInput(
     rawCvv: String = "",
     network: CardNetwork = CardNetwork.OTHER,
     rawTags: List<String> = emptyList(),
+    colorArgb: Long = DEFAULT_CARD_COLOR_ARGB,
 ): CardValidationResult {
     val errors = linkedSetOf<CardValidationError>()
 
@@ -91,6 +94,7 @@ fun validateNewCardInput(
             expiryMonth = month,
             expiryYear = year,
             network = network,
+            colorArgb = colorArgb,
             cardholderName = cardholderName,
             cvv = cvv,
             tags = tags,
@@ -115,4 +119,9 @@ data class CardPaymentDetails(
     fun formattedExpiry(): String = "%02d/%02d".format(expiryMonth, expiryYear)
 
     override fun toString(): String = "CardPaymentDetails(cardId=$cardId, redacted=true)"
+}
+
+fun CardPaymentDetails.isExpired(currentMonth: YearMonth): Boolean {
+    val fullExpiryYear = if (expiryYear in 0..99) 2000 + expiryYear else expiryYear
+    return currentMonth.isAfter(YearMonth.of(fullExpiryYear, expiryMonth))
 }

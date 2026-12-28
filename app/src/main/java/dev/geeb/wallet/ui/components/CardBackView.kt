@@ -20,6 +20,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,7 +52,9 @@ import androidx.compose.ui.unit.sp
 import dev.geeb.wallet.R
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardPaymentDetails
+import dev.geeb.wallet.model.isExpired
 import dev.geeb.wallet.security.CardCopyField
+import java.time.YearMonth
 
 /**
  * Displays decrypted card back payment details.
@@ -64,6 +67,8 @@ fun CardBackView(
     onCopyField: ((CardCopyField) -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
     onMenuExpandedChange: ((Boolean) -> Unit)? = null,
+    onEditClick: (() -> Unit)? = null,
+    isExpired: Boolean = details.isExpired(YearMonth.now()),
     modifier: Modifier = Modifier,
 ) {
     val palette = cardPaletteFor(card.colorArgb)
@@ -104,6 +109,9 @@ fun CardBackView(
         }
         cvv?.let {
             add(stringResource(R.string.card_back_accessibility_cvv, it))
+        }
+        if (isExpired) {
+            add(stringResource(R.string.card_back_accessibility_expired))
         }
     }.joinToString(separator = " ")
 
@@ -165,7 +173,7 @@ fun CardBackView(
                         color = mutedContentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = if (onDeleteClick != null) Modifier.padding(end = 40.dp) else Modifier,
+                        modifier = if (onDeleteClick != null || onEditClick != null) Modifier.padding(end = 40.dp) else Modifier,
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -234,16 +242,36 @@ fun CardBackView(
                                         CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
                                     }
                                 }
-                                Text(
-                                    text = formattedExpiry,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = contentColor,
-                                    modifier = Modifier.testTag("card_back_expiry"),
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = formattedExpiry,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = contentColor,
+                                        modifier = Modifier.testTag("card_back_expiry"),
+                                    )
+                                    if (isExpired) {
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.card_expired_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    .testTag("card_back_expired_badge"),
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             if (cvv != null) {
@@ -322,7 +350,7 @@ fun CardBackView(
             }
         }
 
-        if (onDeleteClick != null) {
+        if (onDeleteClick != null || onEditClick != null) {
             val moreOptionsLabel = stringResource(R.string.card_back_more_options)
             Box(
                 modifier = Modifier
@@ -346,14 +374,26 @@ fun CardBackView(
                     expanded = menuExpanded,
                     onDismissRequest = { updateMenuExpanded(false) },
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(text = stringResource(R.string.action_delete)) },
-                        onClick = {
-                            updateMenuExpanded(false)
-                            onDeleteClick()
-                        },
-                        modifier = Modifier.testTag("card_back_menu_delete"),
-                    )
+                    if (onEditClick != null) {
+                        DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.action_edit)) },
+                            onClick = {
+                                updateMenuExpanded(false)
+                                onEditClick()
+                            },
+                            modifier = Modifier.testTag("card_back_menu_edit"),
+                        )
+                    }
+                    if (onDeleteClick != null) {
+                        DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.action_delete)) },
+                            onClick = {
+                                updateMenuExpanded(false)
+                                onDeleteClick()
+                            },
+                            modifier = Modifier.testTag("card_back_menu_delete"),
+                        )
+                    }
                 }
             }
         }

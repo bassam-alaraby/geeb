@@ -20,6 +20,8 @@
     <string name="action_flip_card">Flip Card</string>
 
     <string name="add_card_title">Add card</string>
+    <string name="edit_card_title">Edit card</string>
+    <string name="action_edit">Edit</string>
     <string name="add_card_preview_fallback">Card label</string>
     <string name="field_card_label">Card label</string>
     <string name="field_card_label_placeholder">Travel card</string>
@@ -50,6 +52,8 @@
 
     <string name="card_back_number_label">Card number</string>
     <string name="card_back_expiry_label">Expiry</string>
+    <string name="card_expired_badge">Expired</string>
+    <string name="card_back_accessibility_expired">Expired.</string>
     <string name="card_back_accessibility_description">%1$s back. Number %2$s. Expiry %3$s.</string>
 
     <string name="field_cardholder_name">Cardholder name (optional)</string>

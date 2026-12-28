@@ -140,6 +140,18 @@ class CardInputValidationTest {
     }
 
     @Test
+    fun preservesProvidedCardColorWhenEditing() {
+        val input = (validateNewCardInput(
+            rawLabel = "Recolored",
+            rawNumber = "4000123456789010",
+            rawExpiry = "08/29",
+            colorArgb = 0xFF3E5F47L,
+        ) as CardValidationResult.Valid).input
+
+        assertEquals(0xFF3E5F47L, input.colorArgb)
+    }
+
+    @Test
     fun preservesExplicitOrDefaultCardNetworkAndAllowsUnknownNetwork() {
         val defaulted = (validateNewCardInput("Default", "4000123456789010", "08/29")
             as CardValidationResult.Valid).input

@@ -78,22 +78,30 @@ private const val MAX_CVV_DIGITS = 4
 fun AddCardScreen(
     onSaveCard: (NewCardInput) -> Unit,
     onClose: () -> Unit,
+    initialInput: NewCardInput? = null,
     existingTags: List<String> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
-    var label by remember { mutableStateOf("") }
-    var numberDigits by remember { mutableStateOf("") }
-    var expiryDigits by remember { mutableStateOf("") }
-    var cardholderName by remember { mutableStateOf("") }
-    var cvvDigits by remember { mutableStateOf("") }
+    var label by remember(initialInput) { mutableStateOf(initialInput?.label.orEmpty()) }
+    var numberDigits by remember(initialInput) { mutableStateOf(initialInput?.number.orEmpty()) }
+    var expiryDigits by remember(initialInput) {
+        mutableStateOf(
+            initialInput?.let { "%02d%02d".format(it.expiryMonth, it.expiryYear) }.orEmpty(),
+        )
+    }
+    var cardholderName by remember(initialInput) { mutableStateOf(initialInput?.cardholderName.orEmpty()) }
+    var cvvDigits by remember(initialInput) { mutableStateOf(initialInput?.cvv.orEmpty()) }
     var tagDraft by remember { mutableStateOf("") }
-    var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedTags by remember(initialInput) { mutableStateOf(initialInput?.tags.orEmpty()) }
     var createdTags by remember { mutableStateOf<List<String>>(emptyList()) }
-    var selectedNetwork by remember { mutableStateOf(CardNetwork.OTHER) }
-    var isNetworkManuallyOverridden by remember { mutableStateOf(false) }
+    var selectedNetwork by remember(initialInput) {
+        mutableStateOf(initialInput?.network ?: CardNetwork.OTHER)
+    }
+    var isNetworkManuallyOverridden by remember(initialInput) { mutableStateOf(initialInput != null) }
     var networkMenuExpanded by remember { mutableStateOf(false) }
     var validationErrors by remember { mutableStateOf<Set<CardValidationError>>(emptySet()) }
     var saveErrorRes by remember { mutableStateOf<Int?>(null) }
+    val cardColorArgb = initialInput?.colorArgb ?: DEFAULT_CARD_COLOR_ARGB
 
     val availableTagOptions = remember(existingTags, createdTags) {
         normalizeTagList(existingTags + createdTags)
@@ -145,6 +153,7 @@ fun AddCardScreen(
             rawCvv = cvvDigits,
             network = selectedNetwork,
             rawTags = effectiveTags,
+            colorArgb = cardColorArgb,
         )
         when (result) {
             is CardValidationResult.Invalid -> {
@@ -181,7 +190,7 @@ fun AddCardScreen(
         id = "preview",
         label = label.trim().ifEmpty { stringResource(R.string.add_card_preview_fallback) },
         network = selectedNetwork,
-        colorArgb = DEFAULT_CARD_COLOR_ARGB,
+        colorArgb = cardColorArgb,
         tags = effectiveTags,
     )
 
@@ -209,7 +218,9 @@ fun AddCardScreen(
                     Text(text = stringResource(R.string.action_cancel))
                 }
                 Text(
-                    text = stringResource(R.string.add_card_title),
+                    text = stringResource(
+                        if (initialInput != null) R.string.edit_card_title else R.string.add_card_title,
+                    ),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )

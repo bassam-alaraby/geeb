@@ -85,6 +85,11 @@ class MainActivity : FragmentActivity() {
                         val saved = repository.saveCard(input)
                         ownerCards = ownerCards + saved
                     },
+                    onUpdateCard = { cardId, input ->
+                        val updated = repository.updateCard(cardId, input)
+                            ?: throw WalletStorageException.PaymentRecordMissing(cardId)
+                        ownerCards = ownerCards.map { card -> if (card.id == updated.id) updated else card }
+                    },
                     revealController = revealController,
                     onRequestFlipCard = ::requestFlipCard,
                     onCopyField = { field, value -> clipboardController.copy(field, value) },

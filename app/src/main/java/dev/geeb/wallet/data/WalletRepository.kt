@@ -160,6 +160,53 @@ class WalletRepository(
         return front
     }
 
+    fun updateCard(cardId: String, input: NewCardInput): CardFront? = synchronized(lock) {
+        val existingFronts = loadFronts()
+        val existingIndex = existingFronts.indexOfFirst { it.id == cardId }
+        if (existingIndex < 0) return null
+
+        val existingPayments = loadPaymentEnvelopes()
+        if (cardId !in existingPayments) {
+            throw WalletStorageException.PaymentRecordMissing(cardId)
+        }
+
+        paymentKeyProtector.ensureReadyForEncryption()
+        val normalizedTags = normalizeTagList(
+            rawTags = input.tags,
+            existingTags = collectUniqueTags(existingFronts),
+        )
+        val updatedFront = existingFronts[existingIndex].copy(
+            label = input.label,
+            network = input.network,
+            colorArgb = input.colorArgb,
+            tags = normalizedTags,
+        )
+
+        val paymentPlaintext = encodePaymentRecord(
+            number = input.number,
+            expiryMonth = input.expiryMonth,
+            expiryYear = input.expiryYear,
+            cardholderName = input.cardholderName,
+            cvv = input.cvv,
+        )
+        val envelope = try {
+            PaymentEnvelopeCipher.encrypt(
+                cardId = cardId,
+                plaintext = paymentPlaintext,
+                wrapDek = paymentKeyProtector::wrapDek,
+            )
+        } finally {
+            paymentPlaintext.fill(0)
+        }
+
+        val updatedFronts = existingFronts.toMutableList().also { it[existingIndex] = updatedFront }
+        commitWithRollback(
+            updatedFronts = updatedFronts,
+            updatedPayments = existingPayments + (cardId to envelope),
+        )
+        return updatedFront
+    }
+
     fun deleteCard(cardId: String): Boolean = synchronized(lock) {
         val existingFronts = loadFronts()
         val existingPayments = loadPaymentEnvelopes()

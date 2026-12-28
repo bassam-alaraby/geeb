@@ -83,9 +83,11 @@ import dev.geeb.wallet.R
 import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
+import dev.geeb.wallet.model.CardPaymentDetails
 import dev.geeb.wallet.model.NewCardInput
 import dev.geeb.wallet.model.collectUniqueTags
 import dev.geeb.wallet.model.filterCardsByTag
+import dev.geeb.wallet.model.isExpired
 import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.security.CardCopyField
 import dev.geeb.wallet.security.RevealSessionController
@@ -97,6 +99,7 @@ import dev.geeb.wallet.ui.components.CardCornerRadius
 import dev.geeb.wallet.ui.components.CardFrontView
 import dev.geeb.wallet.ui.components.WalletMark
 import kotlinx.coroutines.delay
+import java.time.YearMonth
 import kotlin.math.roundToInt
 
 private const val TRANSITION_DURATION_MS = 260
@@ -119,6 +122,11 @@ private data class CardInspectionState(
     val isClosing: Boolean = false,
 )
 
+private data class CardEditorState(
+    val cardId: String? = null,
+    val initialInput: NewCardInput? = null,
+)
+
 /**
  * Main offline wallet screen.
  *
@@ -132,16 +140,18 @@ fun WalletScreen(
     visibility: CardFrontVisibility = CardFrontVisibility(),
     walletLoadError: Boolean = false,
     onAddCard: ((NewCardInput) -> Unit)? = null,
+    onUpdateCard: ((cardId: String, input: NewCardInput) -> Unit)? = null,
     revealController: RevealSessionController = remember { RevealSessionController() },
     onRequestFlipCard: ((CardFront) -> Unit)? = null,
     onCopyField: ((CardCopyField, String) -> Boolean)? = null,
     onRequestDeleteCard: ((CardFront) -> Unit)? = null,
     onRenameTag: ((oldName: String, newName: String) -> RenameTagResult)? = null,
     onDeleteTag: ((tagName: String) -> Boolean)? = null,
+    today: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
-    var isAddingCard by remember { mutableStateOf(false) }
+    var cardEditor by remember { mutableStateOf<CardEditorState?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var selectedTag by remember { mutableStateOf<String?>(null) }
     var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
@@ -251,13 +261,20 @@ fun WalletScreen(
         }
     }
 
-    if (isAddingCard && onAddCard != null) {
+    val editor = cardEditor
+    if (editor != null && (if (editor.cardId == null) onAddCard != null else onUpdateCard != null)) {
         AddCardScreen(
             onSaveCard = { input ->
-                onAddCard(input)
-                isAddingCard = false
+                val editingCardId = editor.cardId
+                if (editingCardId == null) {
+                    onAddCard?.invoke(input)
+                } else {
+                    onUpdateCard?.invoke(editingCardId, input)
+                }
+                cardEditor = null
             },
-            onClose = { isAddingCard = false },
+            onClose = { cardEditor = null },
+            initialInput = editor.initialInput,
             existingTags = ownerTags,
             modifier = modifier,
         )
@@ -301,6 +318,8 @@ fun WalletScreen(
     val density = LocalDensity.current
     val canFlipActiveCard = activeCard != null && !isDemoMode && onRequestFlipCard != null
     val canDeleteActiveCard = canFlipActiveCard && onRequestDeleteCard != null
+    val canEditActiveCard = canFlipActiveCard && onUpdateCard != null
+    val hasActiveCardActions = canDeleteActiveCard || canEditActiveCard
     val activeRevealedDetails = if (
         canFlipActiveCard &&
         revealState.revealedDetails?.cardId == activeCard?.id
@@ -436,7 +455,7 @@ fun WalletScreen(
             if (activeCard == null && !isDemoMode && onAddCard != null && !walletLoadError) {
                 val addCardLabel = stringResource(R.string.action_add_card)
                 FloatingActionButton(
-                    onClick = { isAddingCard = true },
+                    onClick = { cardEditor = CardEditorState() },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
@@ -564,16 +583,30 @@ fun WalletScreen(
                             card = activeCard,
                             details = activeRevealedDetails,
                             onCopyField = handleCopyField,
+                            onEditClick = if (canEditActiveCard) {
+                                {
+                                    val initialInput = activeCard.toEditableInput(activeRevealedDetails)
+                                    revealController.closeCard()
+                                    inspection = null
+                                    cardEditor = CardEditorState(
+                                        cardId = activeCard.id,
+                                        initialInput = initialInput,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             onDeleteClick = if (canDeleteActiveCard) {
                                 { revealController.requestDeleteConfirmation(activeCard.id) }
                             } else {
                                 null
                             },
-                            onMenuExpandedChange = if (canDeleteActiveCard) {
+                            onMenuExpandedChange = if (hasActiveCardActions) {
                                 revealController::setOverflowMenuOpen
                             } else {
                                 null
                             },
+                            isExpired = activeRevealedDetails.isExpired(today),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { rotationY = 180f },
@@ -709,6 +742,18 @@ fun WalletScreen(
         }
     }
 }
+
+private fun CardFront.toEditableInput(details: CardPaymentDetails): NewCardInput = NewCardInput(
+    label = label,
+    number = details.number,
+    expiryMonth = details.expiryMonth,
+    expiryYear = details.expiryYear,
+    network = network,
+    colorArgb = colorArgb,
+    cardholderName = details.cardholderName,
+    cvv = details.cvv,
+    tags = tags,
+)
 
 private fun RevealStatusNotice.messageRes(): Int = when (this) {
     RevealStatusNotice.AUTH_CANCELLED -> R.string.reveal_notice_cancelled
