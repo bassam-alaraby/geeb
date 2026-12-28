@@ -1,0 +1,334 @@
+package dev.geeb.wallet.ui.wallet
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.geeb.wallet.R
+import dev.geeb.wallet.data.WalletStorageException
+import dev.geeb.wallet.model.CardFront
+import dev.geeb.wallet.model.CardFrontVisibility
+import dev.geeb.wallet.model.CardNetwork
+import dev.geeb.wallet.model.CardValidationError
+import dev.geeb.wallet.model.CardValidationResult
+import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
+import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.model.validateNewCardInput
+import dev.geeb.wallet.ui.components.CardFrontView
+
+private const val MAX_NUMBER_DIGITS = 19
+private const val MAX_EXPIRY_DIGITS = 4
+
+/**
+ * Manual card entry screen with live front preview.
+ * Keeps entered sensitive values strictly in ephemeral remember state (never rememberSaveable).
+ */
+@Composable
+fun AddCardScreen(
+    onSaveCard: (NewCardInput) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var label by remember { mutableStateOf("") }
+    var numberDigits by remember { mutableStateOf("") }
+    var expiryDigits by remember { mutableStateOf("") }
+    var validationErrors by remember { mutableStateOf<Set<CardValidationError>>(emptySet()) }
+    var saveErrorRes by remember { mutableStateOf<Int?>(null) }
+
+    val formattedExpiryInput = formatExpiryInput(expiryDigits)
+
+    fun submit() {
+        saveErrorRes = null
+        when (val result = validateNewCardInput(label, numberDigits, formattedExpiryInput)) {
+            is CardValidationResult.Invalid -> {
+                validationErrors = result.errors
+            }
+
+            is CardValidationResult.Valid -> {
+                validationErrors = emptySet()
+                try {
+                    onSaveCard(result.input)
+                    label = ""
+                    numberDigits = ""
+                    expiryDigits = ""
+                } catch (_: WalletStorageException.SecureAuthUnavailable) {
+                    saveErrorRes = R.string.error_secure_auth_required
+                } catch (_: Throwable) {
+                    saveErrorRes = R.string.error_storage_unavailable
+                }
+            }
+        }
+    }
+
+    BackHandler(onBack = onClose)
+
+    val previewCard = CardFront(
+        id = "preview",
+        label = label.trim().ifEmpty { stringResource(R.string.add_card_preview_fallback) },
+        network = CardNetwork.OTHER,
+        colorArgb = DEFAULT_CARD_COLOR_ARGB,
+    )
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("add_card_cancel"),
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+                Text(
+                    text = stringResource(R.string.add_card_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.padding(horizontal = 32.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                CardFrontView(
+                    card = previewCard,
+                    visibility = CardFrontVisibility(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = {
+                        label = it
+                        if (CardValidationError.LABEL_REQUIRED in validationErrors) {
+                            validationErrors = validationErrors - CardValidationError.LABEL_REQUIRED
+                        }
+                    },
+                    label = { Text(stringResource(R.string.field_card_label)) },
+                    placeholder = { Text(stringResource(R.string.field_card_label_placeholder)) },
+                    isError = CardValidationError.LABEL_REQUIRED in validationErrors,
+                    supportingText = if (CardValidationError.LABEL_REQUIRED in validationErrors) {
+                        { Text(stringResource(R.string.error_label_required)) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_card_label"),
+                )
+
+                OutlinedTextField(
+                    value = numberDigits,
+                    onValueChange = { raw ->
+                        val digitsOnly = raw.filter { it in '0'..'9' }.take(MAX_NUMBER_DIGITS)
+                        numberDigits = digitsOnly
+                        if (CardValidationError.NUMBER_INVALID in validationErrors) {
+                            validationErrors = validationErrors - CardValidationError.NUMBER_INVALID
+                        }
+                    },
+                    label = { Text(stringResource(R.string.field_card_number)) },
+                    isError = CardValidationError.NUMBER_INVALID in validationErrors,
+                    supportingText = if (CardValidationError.NUMBER_INVALID in validationErrors) {
+                        { Text(stringResource(R.string.error_number_invalid)) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    visualTransformation = CardNumberGroupingTransformation,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_card_number"),
+                )
+
+                OutlinedTextField(
+                    value = expiryDigits,
+                    onValueChange = { raw ->
+                        val digitsOnly = raw.filter { it in '0'..'9' }.take(MAX_EXPIRY_DIGITS)
+                        expiryDigits = digitsOnly
+                        if (CardValidationError.EXPIRY_INVALID in validationErrors) {
+                            validationErrors = validationErrors - CardValidationError.EXPIRY_INVALID
+                        }
+                    },
+                    label = { Text(stringResource(R.string.field_expiry_date)) },
+                    placeholder = { Text(stringResource(R.string.field_expiry_placeholder)) },
+                    isError = CardValidationError.EXPIRY_INVALID in validationErrors,
+                    supportingText = if (CardValidationError.EXPIRY_INVALID in validationErrors) {
+                        { Text(stringResource(R.string.error_expiry_invalid)) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    visualTransformation = ExpirySlashTransformation,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_card_expiry"),
+                )
+
+                saveErrorRes?.let { messageRes ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_card_error"),
+                    ) {
+                        Text(
+                            text = stringResource(messageRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.add_card_security_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Button(
+                    onClick = ::submit,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(vertical = 14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .testTag("add_card_save"),
+                ) {
+                    Text(text = stringResource(R.string.action_save_card))
+                }
+            }
+        }
+    }
+}
+
+private fun formatExpiryInput(digits: String): String =
+    when {
+        digits.length <= 2 -> digits
+        else -> "${digits.substring(0, 2)}/${digits.substring(2)}"
+    }
+
+private object CardNumberGroupingTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        val out = StringBuilder()
+        for (i in raw.indices) {
+            if (i > 0 && i % 4 == 0) out.append(' ')
+            out.append(raw[i])
+        }
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                if (offset <= 0) return 0
+                val clamped = offset.coerceAtMost(raw.length)
+                val spacesBefore = (clamped - 1) / 4
+                return clamped + spacesBefore
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                if (offset <= 0) return 0
+                val spaces = (0 until offset.coerceAtMost(out.length)).count { out[it] == ' ' }
+                return (offset - spaces).coerceIn(0, raw.length)
+            }
+        }
+        return TransformedText(AnnotatedString(out.toString()), offsetMapping)
+    }
+}
+
+private object ExpirySlashTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        val formatted = formatExpiryInput(raw)
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                when {
+                    offset <= 2 -> offset.coerceIn(0, raw.length)
+                    else -> (offset + 1).coerceAtMost(formatted.length)
+                }
+
+            override fun transformedToOriginal(offset: Int): Int =
+                when {
+                    offset <= 2 -> offset.coerceIn(0, raw.length)
+                    else -> (offset - 1).coerceIn(0, raw.length)
+                }
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}

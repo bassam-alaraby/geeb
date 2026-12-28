@@ -9,7 +9,44 @@
     <string name="action_exit_demo">Exit demo</string>
     <string name="centered_card_hint">Press Back to return to the wallet</string>
     <string name="centered_card_state_description">Centered card front. Press Back to return to the wallet.</string>
+    <string name="revealed_card_state_description">Card back unlocked. Press Back to lock and return to the wallet.</string>
     <string name="card_accessibility_tags">Tags: %1$s</string>
     <string name="card_accessibility_action_inspect">Inspect card front</string>
     <string name="scrim_close_description">Return to wallet stack</string>
+
+    <string name="action_add_card">Add card</string>
+    <string name="action_save_card">Save card</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_flip_card">Flip Card</string>
+    <string name="action_back">Back</string>
+
+    <string name="add_card_title">Add card</string>
+    <string name="add_card_preview_fallback">Card label</string>
+    <string name="field_card_label">Card label</string>
+    <string name="field_card_label_placeholder">Travel card</string>
+    <string name="field_card_number">Card number</string>
+    <string name="field_expiry_date">Expiry date (MM/YY)</string>
+    <string name="field_expiry_placeholder">MM/YY</string>
+    <string name="add_card_security_note">Encrypted locally on this device. Works offline.</string>
+
+    <string name="error_label_required">Enter a card label.</string>
+    <string name="error_number_invalid">Enter 12 to 19 digits.</string>
+    <string name="error_expiry_invalid">Enter a valid MM/YY date.</string>
+    <string name="error_secure_auth_required">Set up a device screen lock before saving cards.</string>
+    <string name="error_storage_unavailable">Could not save this card securely on this device.</string>
+    <string name="error_wallet_load_failed">Saved wallet data cannot be unlocked because the device key is unavailable.</string>
+
+    <string name="auth_prompt_title">Unlock card back</string>
+    <string name="auth_prompt_subtitle">Verify to reveal details for %1$s</string>
+
+    <string name="reveal_notice_cancelled">Card stayed locked.</string>
+    <string name="reveal_notice_failed">Unlock failed. Card stayed locked.</string>
+    <string name="reveal_notice_auth_unavailable">Set up a device screen lock to unlock cards.</string>
+    <string name="reveal_notice_key_invalidated">Card details cannot be unlocked because the security key is no longer valid.</string>
+    <string name="reveal_notice_key_unavailable">Card details cannot be unlocked because the security key is unavailable.</string>
+    <string name="reveal_notice_data_error">Card details could not be read securely.</string>
+
+    <string name="card_back_number_label">Card number</string>
+    <string name="card_back_expiry_label">Expiry</string>
+    <string name="card_back_accessibility_description">%1$s back. Number %2$s. Expiry %3$s.</string>
 </resources>

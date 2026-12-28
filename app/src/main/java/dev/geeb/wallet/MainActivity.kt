@@ -1,23 +1,150 @@
 package dev.geeb.wallet
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
+import dev.geeb.wallet.data.WalletRepository
+import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.demo.DemoCards
+import dev.geeb.wallet.model.CardFront
+import dev.geeb.wallet.security.AndroidBiometricCardAuthenticator
+import dev.geeb.wallet.security.AndroidKeystoreFrontCipher
+import dev.geeb.wallet.security.AndroidKeystorePaymentKeyProtector
+import dev.geeb.wallet.security.CardAuthenticator
+import dev.geeb.wallet.security.DeviceAuthResult
+import dev.geeb.wallet.security.RevealSessionController
+import dev.geeb.wallet.security.RevealStatusNotice
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+
+    private lateinit var repository: WalletRepository
+    private lateinit var authenticator: CardAuthenticator
+    private val revealController = RevealSessionController()
+    private var ownerCards by mutableStateOf<List<CardFront>>(emptyList())
+    private var walletLoadError by mutableStateOf(false)
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                revealController.onScreenOff()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Protect sensitive screens from screenshots and Recents thumbnails.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+
+        repository = WalletRepository(
+            storageDir = noBackupFilesDir,
+            frontCipher = AndroidKeystoreFrontCipher(),
+            paymentKeyProtector = AndroidKeystorePaymentKeyProtector(this),
+        )
+        authenticator = AndroidBiometricCardAuthenticator(this)
+
+        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        loadOwnerFronts()
+
         setContent {
             GeebTheme {
                 WalletScreen(
-                    ownerCards = emptyList(),
+                    ownerCards = ownerCards,
                     demoCards = DemoCards.entries,
+                    walletLoadError = walletLoadError,
+                    onAddCard = { input ->
+                        val saved = repository.saveCard(input)
+                        ownerCards = ownerCards + saved
+                    },
+                    revealController = revealController,
+                    onRequestFlipCard = ::requestFlipCard,
                 )
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        revealController.onAppBackgrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        revealController.onAppBackgrounded()
+    }
+
+    override fun onDestroy() {
+        revealController.closeCard()
+        unregisterReceiver(screenOffReceiver)
+        super.onDestroy()
+    }
+
+    private fun loadOwnerFronts() {
+        try {
+            ownerCards = repository.loadFronts()
+            walletLoadError = false
+        } catch (_: WalletStorageException) {
+            ownerCards = emptyList()
+            walletLoadError = true
+        }
+    }
+
+    private fun requestFlipCard(card: CardFront) {
+        val cipher = try {
+            repository.prepareRevealCipher()
+        } catch (_: WalletStorageException.SecureAuthUnavailable) {
+            revealController.showNotice(RevealStatusNotice.SECURE_AUTH_UNAVAILABLE)
+            return
+        } catch (_: WalletStorageException.KeyInvalidated) {
+            revealController.showNotice(RevealStatusNotice.KEY_INVALIDATED)
+            return
+        } catch (_: WalletStorageException.KeyUnavailable) {
+            revealController.showNotice(RevealStatusNotice.KEY_UNAVAILABLE)
+            return
+        } catch (_: Throwable) {
+            revealController.showNotice(RevealStatusNotice.DATA_ERROR)
+            return
+        }
+
+        val generation = revealController.beginAuthentication(card.id) ?: return
+        authenticator.authenticate(
+            title = getString(R.string.auth_prompt_title),
+            subtitle = getString(R.string.auth_prompt_subtitle, card.label),
+            decryptCipher = cipher,
+        ) { result ->
+            when (result) {
+                is DeviceAuthResult.Cancelled -> {
+                    revealController.onAuthenticationCancelled(generation)
+                }
+
+                is DeviceAuthResult.Failed -> {
+                    revealController.onAuthenticationFailed(generation, result.notice)
+                }
+
+                is DeviceAuthResult.Succeeded -> {
+                    try {
+                        val details = repository.decryptPaymentDetails(card.id, result.unlockedCipher)
+                        revealController.onAuthenticationSucceeded(generation, details)
+                    } catch (_: WalletStorageException.KeyInvalidated) {
+                        revealController.onAuthenticationFailed(generation, RevealStatusNotice.KEY_INVALIDATED)
+                    } catch (_: WalletStorageException.KeyUnavailable) {
+                        revealController.onAuthenticationFailed(generation, RevealStatusNotice.KEY_UNAVAILABLE)
+                    } catch (_: Throwable) {
+                        revealController.onAuthenticationFailed(generation, RevealStatusNotice.DATA_ERROR)
+                    }
+                }
             }
         }
     }

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +46,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -54,8 +57,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -66,17 +69,22 @@ import androidx.compose.ui.zIndex
 import dev.geeb.wallet.R
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
+import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.security.RevealSessionController
+import dev.geeb.wallet.security.RevealStatusNotice
 import dev.geeb.wallet.ui.components.CARD_ASPECT_RATIO
+import dev.geeb.wallet.ui.components.CardBackView
 import dev.geeb.wallet.ui.components.CardCornerRadius
 import dev.geeb.wallet.ui.components.CardFrontView
 import dev.geeb.wallet.ui.components.WalletMark
 import kotlin.math.roundToInt
 
 private const val TRANSITION_DURATION_MS = 260
+private const val FLIP_DURATION_MS = 320
 private val HorizontalScreenPadding = 20.dp
 private val CardPeekHeight = 80.dp
-private val CenteredHintSpacing = 24.dp
-private val CenteredHintReservedHeight = 56.dp
+private val CenteredActionSpacing = 24.dp
+private val CenteredActionReservedHeight = 128.dp
 
 private data class CardInspectionState(
     val cardId: String,
@@ -95,20 +103,28 @@ fun WalletScreen(
     ownerCards: List<CardFront>,
     demoCards: List<CardFront>,
     visibility: CardFrontVisibility = CardFrontVisibility(),
+    walletLoadError: Boolean = false,
+    onAddCard: ((NewCardInput) -> Unit)? = null,
+    revealController: RevealSessionController = remember { RevealSessionController() },
+    onRequestFlipCard: ((CardFront) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
+    var isAddingCard by remember { mutableStateOf(false) }
     var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val slotRectsInRoot = remember { mutableStateMapOf<String, Rect>() }
     val transition = remember { Animatable(0f) }
+    val flipAngle = remember { Animatable(0f) }
 
+    val revealState = revealController.state
     val displayedCards = if (isDemoMode) demoCards else ownerCards
     val activeCard = inspection?.let { state -> displayedCards.firstOrNull { it.id == state.cardId } }
 
     fun closeActiveCard() {
         val current = inspection ?: return
         if (current.isClosing) return
+        revealController.closeCard()
         inspection = current.copy(
             startSlotRect = slotRectsInRoot[current.cardId] ?: current.startSlotRect,
             isClosing = true,
@@ -133,12 +149,48 @@ fun WalletScreen(
         }
     }
 
+    LaunchedEffect(revealState.isRevealed) {
+        if (revealState.isRevealed) {
+            flipAngle.snapTo(0f)
+            flipAngle.animateTo(
+                targetValue = 180f,
+                animationSpec = tween(
+                    durationMillis = FLIP_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        } else {
+            flipAngle.snapTo(0f)
+        }
+    }
+
+    if (isAddingCard && onAddCard != null) {
+        AddCardScreen(
+            onSaveCard = { input ->
+                onAddCard(input)
+                isAddingCard = false
+            },
+            onClose = { isAddingCard = false },
+            modifier = modifier,
+        )
+        return
+    }
+
     BackHandler(enabled = activeCard != null && inspection?.isClosing == false) {
         closeActiveCard()
     }
 
     val progress = transition.value
     val density = LocalDensity.current
+    val canFlipActiveCard = activeCard != null && !isDemoMode && onRequestFlipCard != null
+    val activeRevealedDetails = if (
+        canFlipActiveCard &&
+        revealState.revealedDetails?.cardId == activeCard?.id
+    ) {
+        revealState.revealedDetails
+    } else {
+        null
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -153,7 +205,7 @@ fun WalletScreen(
             val containerWidth = maxWidth
             val containerHeight = maxHeight
             val maxCardWidth = (containerWidth - HorizontalScreenPadding * 2).coerceAtLeast(160.dp)
-            val maxCardHeight = (containerHeight - CenteredHintReservedHeight - 32.dp).coerceAtLeast(100.dp)
+            val maxCardHeight = (containerHeight - CenteredActionReservedHeight - 32.dp).coerceAtLeast(100.dp)
             val centeredCardWidth = minOf(maxCardWidth, maxCardHeight * CARD_ASPECT_RATIO)
             val centeredCardHeight = centeredCardWidth / CARD_ASPECT_RATIO
 
@@ -171,12 +223,17 @@ fun WalletScreen(
                 WalletTopBar(
                     isDemoMode = isDemoMode,
                     onExitDemo = {
+                        revealController.closeCard()
                         inspection = null
                         isDemoMode = false
                     },
                 )
 
-                if (displayedCards.isEmpty()) {
+                if (walletLoadError && !isDemoMode) {
+                    WalletErrorContent(
+                        modifier = Modifier.weight(1f),
+                    )
+                } else if (displayedCards.isEmpty()) {
                     EmptyWalletContent(
                         onPreviewDemo = { isDemoMode = true },
                         modifier = Modifier.weight(1f),
@@ -201,6 +258,9 @@ fun WalletScreen(
                         onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
                         onCardTap = { card ->
                             if (inspection == null) {
+                                if (!isDemoMode) {
+                                    revealController.openCard(card.id)
+                                }
                                 inspection = CardInspectionState(
                                     cardId = card.id,
                                     startSlotRect = slotRectsInRoot[card.id],
@@ -214,9 +274,36 @@ fun WalletScreen(
                 }
             }
 
+            if (activeCard == null && !isDemoMode && onAddCard != null && !walletLoadError) {
+                val addCardLabel = stringResource(R.string.action_add_card)
+                FloatingActionButton(
+                    onClick = { isAddingCard = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                        .testTag("add_card_fab")
+                        .semantics { contentDescription = addCardLabel },
+                ) {
+                    PlusIcon(
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clearAndSetSemantics {},
+                    )
+                }
+            }
+
             if (activeCard != null) {
                 val scrimDescription = stringResource(R.string.scrim_close_description)
-                val centeredStateDescription = stringResource(R.string.centered_card_state_description)
+                val centeredStateDescription = stringResource(
+                    if (activeRevealedDetails != null && flipAngle.value > 90f) {
+                        R.string.revealed_card_state_description
+                    } else {
+                        R.string.centered_card_state_description
+                    },
+                )
 
                 val startRect = inspection?.startSlotRect ?: Rect(
                     offset = Offset(
@@ -237,7 +324,7 @@ fun WalletScreen(
                 val startHeightDp = with(density) { startRect.height.toDp() }
 
                 val targetLeftDp = (containerWidth - centeredCardWidth) / 2f
-                val targetTopDp = ((containerHeight - CenteredHintReservedHeight - centeredCardHeight) / 2f)
+                val targetTopDp = ((containerHeight - CenteredActionReservedHeight - centeredCardHeight) / 2f)
                     .coerceAtLeast(16.dp)
 
                 val currentLeftDp = lerp(startLeftDp, targetLeftDp, progress)
@@ -264,9 +351,9 @@ fun WalletScreen(
                         },
                 )
 
-                CardFrontView(
-                    card = activeCard,
-                    visibility = visibility,
+                val showingBack = activeRevealedDetails != null && flipAngle.value > 90f
+
+                Box(
                     modifier = Modifier
                         .offset {
                             IntOffset(
@@ -275,6 +362,10 @@ fun WalletScreen(
                             )
                         }
                         .size(width = currentWidthDp, height = currentHeightDp)
+                        .graphicsLayer {
+                            rotationY = if (activeRevealedDetails != null) flipAngle.value else 0f
+                            cameraDistance = 12f * density.density
+                        }
                         .shadow(
                             elevation = currentElevationDp,
                             shape = RoundedCornerShape(CardCornerRadius),
@@ -289,31 +380,87 @@ fun WalletScreen(
                         .semantics {
                             stateDescription = centeredStateDescription
                         },
-                )
+                ) {
+                    if (activeRevealedDetails != null && flipAngle.value > 90f) {
+                        CardBackView(
+                            card = activeCard,
+                            details = activeRevealedDetails,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationY = 180f },
+                        )
+                    } else {
+                        CardFrontView(
+                            card = activeCard,
+                            visibility = visibility,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
 
-                val hintAlpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                if (hintAlpha > 0f) {
-                    Text(
-                        text = stringResource(R.string.centered_card_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.88f * hintAlpha),
-                        textAlign = TextAlign.Center,
+                val controlsAlpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                if (controlsAlpha > 0f) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .offset {
                                 IntOffset(
                                     x = 0,
                                     y = with(density) {
-                                        (targetTopDp + centeredCardHeight + CenteredHintSpacing).toPx()
+                                        (targetTopDp + centeredCardHeight + CenteredActionSpacing).toPx()
                                     }.roundToInt(),
                                 )
                             }
+                            .graphicsLayer { alpha = controlsAlpha }
                             .padding(horizontal = 32.dp),
-                    )
+                    ) {
+                        if (canFlipActiveCard && activeRevealedDetails == null && inspection?.isClosing == false) {
+                            Button(
+                                onClick = { onRequestFlipCard?.invoke(activeCard) },
+                                enabled = !revealState.isAuthenticating,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                                modifier = Modifier.testTag("flip_card_button"),
+                            ) {
+                                Text(text = stringResource(R.string.action_flip_card))
+                            }
+
+                            revealState.statusNotice?.let { notice ->
+                                Text(
+                                    text = stringResource(notice.messageRes()),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("reveal_status_notice"),
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.centered_card_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.88f),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun RevealStatusNotice.messageRes(): Int = when (this) {
+    RevealStatusNotice.AUTH_CANCELLED -> R.string.reveal_notice_cancelled
+    RevealStatusNotice.AUTH_FAILED -> R.string.reveal_notice_failed
+    RevealStatusNotice.SECURE_AUTH_UNAVAILABLE -> R.string.reveal_notice_auth_unavailable
+    RevealStatusNotice.KEY_INVALIDATED -> R.string.reveal_notice_key_invalidated
+    RevealStatusNotice.KEY_UNAVAILABLE -> R.string.reveal_notice_key_unavailable
+    RevealStatusNotice.DATA_ERROR -> R.string.reveal_notice_data_error
 }
 
 @Composable
@@ -369,6 +516,27 @@ private fun WalletTopBar(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun WalletErrorContent(
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp)
+            .testTag("wallet_error_state"),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.error_wallet_load_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -443,7 +611,7 @@ private fun CardStack(
         modifier = modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = HorizontalScreenPadding)
-            .padding(top = 4.dp, bottom = 32.dp)
+            .padding(top = 4.dp, bottom = 96.dp)
             .testTag("card_stack"),
     ) {
         val cardWidth = maxWidth
@@ -502,5 +670,30 @@ private fun CardStack(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PlusIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 2.4.dp.toPx()
+        val inset = 4.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(size.width / 2f, inset),
+            end = Offset(size.width / 2f, size.height - inset),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(inset, size.height / 2f),
+            end = Offset(size.width - inset, size.height / 2f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
     }
 }
