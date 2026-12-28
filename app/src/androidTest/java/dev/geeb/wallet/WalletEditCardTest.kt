@@ -148,6 +148,17 @@ class WalletEditCardTest {
             composeRule.waitForIdle()
             assertEquals(initialFronts, activeRepo.loadFronts())
 
+            // Editing the number refreshes the same offline network suggestion as entry.
+            openAndReveal(travelCard)
+            openEditorFromOverflow()
+            composeRule.onNodeWithTag("input_card_number").performScrollTo()
+                .performTextClearance()
+            composeRule.onNodeWithTag("input_card_number").performTextInput("5555444433332222")
+            assertEquals("Mastercard", editableText("input_card_network"))
+            composeRule.onNodeWithTag("add_card_cancel").performClick()
+            composeRule.waitForIdle()
+            assertEquals(initialFronts, activeRepo.loadFronts())
+
             // Edit only label and CVV; untouched fields survive and no duplicate card is created.
             openAndReveal(travelCard)
             openEditorFromOverflow()
@@ -215,7 +226,7 @@ class WalletEditCardTest {
             ),
         )
         var cards by mutableStateOf(activeRepo.loadFronts())
-        var today by mutableStateOf(YearMonth.of(2026, 12))
+        var currentMonth by mutableStateOf(YearMonth.of(2026, 12))
         val controller = RevealSessionController()
 
         try {
@@ -225,7 +236,7 @@ class WalletEditCardTest {
                         ownerCards = cards,
                         demoCards = DemoCards.entries,
                         revealController = controller,
-                        today = today,
+                        currentMonth = currentMonth,
                         onRequestFlipCard = { card ->
                             val gen = controller.beginAuthentication(card.id) ?: return@WalletScreen
                             val unlocked = activeRepo.prepareRevealCipher()
@@ -251,7 +262,7 @@ class WalletEditCardTest {
             // The following month crosses a year boundary: Expired appears only on the revealed back.
             Espresso.pressBack()
             composeRule.waitForIdle()
-            composeRule.runOnIdle { today = YearMonth.of(2027, 1) }
+            composeRule.runOnIdle { currentMonth = YearMonth.of(2027, 1) }
             composeRule.waitForIdle()
             assertEquals(1, cards.size)
             assertEquals(1, activeRepo.loadFronts().size)
@@ -286,7 +297,7 @@ class WalletEditCardTest {
             // The renewed card expires after its new printed month across the next boundary.
             Espresso.pressBack()
             composeRule.waitForIdle()
-            composeRule.runOnIdle { today = YearMonth.of(2028, 1) }
+            composeRule.runOnIdle { currentMonth = YearMonth.of(2028, 1) }
             composeRule.waitForIdle()
             assertNoExpiredBadge()
             openAndReveal(cards[0])

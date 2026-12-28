@@ -136,23 +136,7 @@ class WalletRepository(
             tags = normalizedTags,
         )
 
-        val paymentPlaintext = encodePaymentRecord(
-            number = input.number,
-            expiryMonth = input.expiryMonth,
-            expiryYear = input.expiryYear,
-            cardholderName = input.cardholderName,
-            cvv = input.cvv,
-        )
-        val envelope = try {
-            PaymentEnvelopeCipher.encrypt(
-                cardId = cardId,
-                plaintext = paymentPlaintext,
-                wrapDek = paymentKeyProtector::wrapDek,
-            )
-        } finally {
-            paymentPlaintext.fill(0)
-        }
-
+        val envelope = encryptPaymentEnvelope(cardId, input)
         commitWithRollback(
             updatedFronts = existingFronts + front,
             updatedPayments = existingPayments + (cardId to envelope),
@@ -182,6 +166,16 @@ class WalletRepository(
             tags = normalizedTags,
         )
 
+        val envelope = encryptPaymentEnvelope(cardId, input)
+        val updatedFronts = existingFronts.toMutableList().also { it[existingIndex] = updatedFront }
+        commitWithRollback(
+            updatedFronts = updatedFronts,
+            updatedPayments = existingPayments + (cardId to envelope),
+        )
+        return updatedFront
+    }
+
+    private fun encryptPaymentEnvelope(cardId: String, input: NewCardInput): EncryptedPaymentEnvelope {
         val paymentPlaintext = encodePaymentRecord(
             number = input.number,
             expiryMonth = input.expiryMonth,
@@ -189,7 +183,7 @@ class WalletRepository(
             cardholderName = input.cardholderName,
             cvv = input.cvv,
         )
-        val envelope = try {
+        return try {
             PaymentEnvelopeCipher.encrypt(
                 cardId = cardId,
                 plaintext = paymentPlaintext,
@@ -198,13 +192,6 @@ class WalletRepository(
         } finally {
             paymentPlaintext.fill(0)
         }
-
-        val updatedFronts = existingFronts.toMutableList().also { it[existingIndex] = updatedFront }
-        commitWithRollback(
-            updatedFronts = updatedFronts,
-            updatedPayments = existingPayments + (cardId to envelope),
-        )
-        return updatedFront
     }
 
     fun deleteCard(cardId: String): Boolean = synchronized(lock) {

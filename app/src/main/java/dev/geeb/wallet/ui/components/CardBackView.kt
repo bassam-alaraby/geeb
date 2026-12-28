@@ -78,6 +78,7 @@ fun CardBackView(
     val stripeColor = if (palette.isDarkCard) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.20f)
     val shape = RoundedCornerShape(CardCornerRadius)
     val hapticFeedback = LocalHapticFeedback.current
+    val hasMenuActions = onDeleteClick != null || onEditClick != null
 
     var menuExpanded by remember(card.id) { mutableStateOf(false) }
     fun updateMenuExpanded(expanded: Boolean) {
@@ -173,7 +174,7 @@ fun CardBackView(
                         color = mutedContentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = if (onDeleteClick != null || onEditClick != null) Modifier.padding(end = 40.dp) else Modifier,
+                        modifier = if (hasMenuActions) Modifier.padding(end = 40.dp) else Modifier,
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -350,7 +351,7 @@ fun CardBackView(
             }
         }
 
-        if (onDeleteClick != null || onEditClick != null) {
+        if (hasMenuActions) {
             val moreOptionsLabel = stringResource(R.string.card_back_more_options)
             Box(
                 modifier = Modifier

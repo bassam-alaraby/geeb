@@ -97,7 +97,12 @@ fun AddCardScreen(
     var selectedNetwork by remember(initialInput) {
         mutableStateOf(initialInput?.network ?: CardNetwork.OTHER)
     }
-    var isNetworkManuallyOverridden by remember(initialInput) { mutableStateOf(initialInput != null) }
+    var isNetworkManuallyOverridden by remember(initialInput) {
+        val detectedNetwork = initialInput?.let { detectCardNetwork(it.number) }
+        mutableStateOf(
+            initialInput != null && detectedNetwork != null && detectedNetwork != initialInput.network,
+        )
+    }
     var networkMenuExpanded by remember { mutableStateOf(false) }
     var validationErrors by remember { mutableStateOf<Set<CardValidationError>>(emptySet()) }
     var saveErrorRes by remember { mutableStateOf<Int?>(null) }

@@ -122,10 +122,10 @@ private data class CardInspectionState(
     val isClosing: Boolean = false,
 )
 
-private data class CardEditorState(
-    val cardId: String? = null,
-    val initialInput: NewCardInput? = null,
-)
+private sealed interface CardEditorState {
+    data object Add : CardEditorState
+    data class Edit(val cardId: String, val initialInput: NewCardInput) : CardEditorState
+}
 
 /**
  * Main offline wallet screen.
@@ -147,7 +147,7 @@ fun WalletScreen(
     onRequestDeleteCard: ((CardFront) -> Unit)? = null,
     onRenameTag: ((oldName: String, newName: String) -> RenameTagResult)? = null,
     onDeleteTag: ((tagName: String) -> Boolean)? = null,
-    today: YearMonth = YearMonth.now(),
+    currentMonth: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
@@ -262,19 +262,22 @@ fun WalletScreen(
     }
 
     val editor = cardEditor
-    if (editor != null && (if (editor.cardId == null) onAddCard != null else onUpdateCard != null)) {
+    val canUseEditor = when (editor) {
+        null -> false
+        CardEditorState.Add -> onAddCard != null
+        is CardEditorState.Edit -> onUpdateCard != null
+    }
+    if (editor != null && canUseEditor) {
         AddCardScreen(
             onSaveCard = { input ->
-                val editingCardId = editor.cardId
-                if (editingCardId == null) {
-                    onAddCard?.invoke(input)
-                } else {
-                    onUpdateCard?.invoke(editingCardId, input)
+                when (editor) {
+                    CardEditorState.Add -> onAddCard?.invoke(input)
+                    is CardEditorState.Edit -> onUpdateCard?.invoke(editor.cardId, input)
                 }
                 cardEditor = null
             },
             onClose = { cardEditor = null },
-            initialInput = editor.initialInput,
+            initialInput = (editor as? CardEditorState.Edit)?.initialInput,
             existingTags = ownerTags,
             modifier = modifier,
         )
@@ -455,7 +458,7 @@ fun WalletScreen(
             if (activeCard == null && !isDemoMode && onAddCard != null && !walletLoadError) {
                 val addCardLabel = stringResource(R.string.action_add_card)
                 FloatingActionButton(
-                    onClick = { cardEditor = CardEditorState() },
+                    onClick = { cardEditor = CardEditorState.Add },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
@@ -588,7 +591,7 @@ fun WalletScreen(
                                     val initialInput = activeCard.toEditableInput(activeRevealedDetails)
                                     revealController.closeCard()
                                     inspection = null
-                                    cardEditor = CardEditorState(
+                                    cardEditor = CardEditorState.Edit(
                                         cardId = activeCard.id,
                                         initialInput = initialInput,
                                     )
@@ -606,7 +609,7 @@ fun WalletScreen(
                             } else {
                                 null
                             },
-                            isExpired = activeRevealedDetails.isExpired(today),
+                            isExpired = activeRevealedDetails.isExpired(currentMonth),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { rotationY = 180f },
