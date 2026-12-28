@@ -48,6 +48,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -77,6 +83,7 @@ import dev.geeb.wallet.ui.components.CardBackView
 import dev.geeb.wallet.ui.components.CardCornerRadius
 import dev.geeb.wallet.ui.components.CardFrontView
 import dev.geeb.wallet.ui.components.WalletMark
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private const val TRANSITION_DURATION_MS = 260
@@ -149,18 +156,34 @@ fun WalletScreen(
         }
     }
 
-    LaunchedEffect(revealState.isRevealed) {
+    LaunchedEffect(revealState.isRevealed, revealState.resumedFromBackground) {
         if (revealState.isRevealed) {
-            flipAngle.snapTo(0f)
-            flipAngle.animateTo(
-                targetValue = 180f,
-                animationSpec = tween(
-                    durationMillis = FLIP_DURATION_MS,
-                    easing = FastOutSlowInEasing,
-                ),
-            )
+            if (revealState.resumedFromBackground) {
+                flipAngle.snapTo(180f)
+            } else {
+                flipAngle.snapTo(0f)
+                flipAngle.animateTo(
+                    targetValue = 180f,
+                    animationSpec = tween(
+                        durationMillis = FLIP_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
         } else {
             flipAngle.snapTo(0f)
+        }
+    }
+
+    LaunchedEffect(revealState.isRevealed, revealState.interactionVersion) {
+        while (revealController.state.isRevealed) {
+            val remainingMs = revealController.remainingInactivityMs() ?: break
+            if (remainingMs <= 0L) {
+                revealController.checkInactivity()
+                break
+            }
+            delay(remainingMs)
+            revealController.checkInactivity()
         }
     }
 
@@ -200,6 +223,26 @@ fun WalletScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
+                .pointerInput(revealState.isRevealed) {
+                    if (!revealState.isRevealed) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val hasInteraction = event.type == PointerEventType.Press ||
+                                event.type == PointerEventType.Scroll ||
+                                event.changes.any { it.pressed != it.previousPressed }
+                            if (hasInteraction) {
+                                revealController.recordUserInteraction()
+                            }
+                        }
+                    }
+                }
+                .onPreviewKeyEvent { keyEvent ->
+                    if (revealState.isRevealed && keyEvent.type == KeyEventType.KeyDown) {
+                        revealController.recordUserInteraction()
+                    }
+                    false
+                }
                 .onGloballyPositioned { rootOrigin = it.positionInRoot() },
         ) {
             val containerWidth = maxWidth
@@ -297,7 +340,8 @@ fun WalletScreen(
 
             if (activeCard != null) {
                 val scrimDescription = stringResource(R.string.scrim_close_description)
-                val activeCardRevealed = activeRevealedDetails != null && flipAngle.value > 90f
+                val activeCardRevealed = activeRevealedDetails != null &&
+                    (revealState.resumedFromBackground || flipAngle.value > 90f)
                 val centeredStateDescription = stringResource(
                     if (activeCardRevealed) {
                         R.string.revealed_card_state_description
@@ -362,7 +406,11 @@ fun WalletScreen(
                         }
                         .size(width = currentWidthDp, height = currentHeightDp)
                         .graphicsLayer {
-                            rotationY = if (activeRevealedDetails != null) flipAngle.value else 0f
+                            rotationY = when {
+                                activeRevealedDetails == null -> 0f
+                                revealState.resumedFromBackground -> 180f
+                                else -> flipAngle.value
+                            }
                             cameraDistance = 12f * density.density
                         }
                         .shadow(
