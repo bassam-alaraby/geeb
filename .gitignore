@@ -13,3 +13,5 @@ app/build/
 *.aab
 *.jks
 *.keystore
+*.p12
+*.pfx

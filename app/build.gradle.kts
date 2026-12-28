@@ -1,6 +1,61 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+val releaseKeystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.isFile) {
+        propsFile.inputStream().use(::load)
+    }
+}
+
+fun signingValue(envName: String, propName: String): String? =
+    providers.environmentVariable(envName).orNull?.takeIf { it.isNotBlank() }
+        ?: releaseKeystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
+
+fun resolveKeystoreFile(rawPath: String): File {
+    val expanded = if (rawPath.startsWith("~/")) {
+        System.getProperty("user.home") + rawPath.removePrefix("~")
+    } else {
+        rawPath
+    }
+    val candidate = File(expanded)
+    return if (candidate.isAbsolute) candidate else rootProject.file(expanded)
+}
+
+val releaseStoreFileRaw = signingValue("GEEB_STORE_FILE", "storeFile")
+val releaseStorePassword = signingValue("GEEB_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("GEEB_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("GEEB_KEY_PASSWORD", "keyPassword") ?: releaseStorePassword
+
+val hasAnyReleaseSigningInput = listOf(
+    releaseStoreFileRaw,
+    releaseStorePassword,
+    releaseKeyAlias,
+    signingValue("GEEB_KEY_PASSWORD", "keyPassword"),
+).any { it != null }
+
+val releaseStoreFile = releaseStoreFileRaw?.let(::resolveKeystoreFile)
+if (hasAnyReleaseSigningInput) {
+    val missing = buildList {
+        if (releaseStoreFile == null) add("GEEB_STORE_FILE / storeFile")
+        if (releaseStorePassword == null) add("GEEB_STORE_PASSWORD / storePassword")
+        if (releaseKeyAlias == null) add("GEEB_KEY_ALIAS / keyAlias")
+    }
+    if (missing.isNotEmpty()) {
+        throw GradleException(
+            "Incomplete release signing configuration. Missing: ${missing.joinToString(", ")}.",
+        )
+    }
+    if (!releaseStoreFile!!.isFile) {
+        throw GradleException(
+            "Configured release keystore file does not exist: ${releaseStoreFile.path}",
+        )
+    }
 }
 
 android {
@@ -18,6 +73,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (hasAnyReleaseSigningInput) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -26,6 +92,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasAnyReleaseSigningInput) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
