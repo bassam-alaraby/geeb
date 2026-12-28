@@ -84,4 +84,57 @@ class CardInputValidationTest {
         assertFalse(details.toString().contains("9010"))
         assertFalse(details.toString().contains("08/29"))
     }
+
+    @Test
+    fun acceptsAllFourOptionalFieldCombinationsAndPreservesCvvLeadingZeros() {
+        val neither = (validateNewCardInput("Neither", "4000123456789010", "08/29", "   ", "  ")
+            as CardValidationResult.Valid).input
+        assertEquals("Neither", neither.label)
+        assertEquals(null, neither.cardholderName)
+        assertEquals(null, neither.cvv)
+
+        val nameOnly = (validateNewCardInput("Travel card", "4000123456789010", "08/29", "  Amira Hassan  ", "")
+            as CardValidationResult.Valid).input
+        assertEquals("Travel card", nameOnly.label)
+        assertEquals("Amira Hassan", nameOnly.cardholderName)
+        assertEquals(null, nameOnly.cvv)
+
+        val cvvOnly = (validateNewCardInput("Daily card", "4000123456789010", "08/29", "", "007")
+            as CardValidationResult.Valid).input
+        assertEquals("Daily card", cvvOnly.label)
+        assertEquals(null, cvvOnly.cardholderName)
+        assertEquals("007", cvvOnly.cvv)
+
+        val both = (validateNewCardInput("Reserve", "4000123456789010", "08/29", "  Karim Nabil ", "0123")
+            as CardValidationResult.Valid).input
+        assertEquals("Reserve", both.label)
+        assertEquals("Karim Nabil", both.cardholderName)
+        assertEquals("0123", both.cvv)
+
+        assertFalse(both.toString().contains("Karim Nabil"))
+        assertFalse(both.toString().contains("0123"))
+
+        val details = CardPaymentDetails(
+            cardId = "card-2",
+            number = "4000123456789010",
+            expiryMonth = 8,
+            expiryYear = 29,
+            cardholderName = "Karim Nabil",
+            cvv = "0123",
+        )
+        assertFalse(details.toString().contains("Karim Nabil"))
+        assertFalse(details.toString().contains("0123"))
+    }
+
+    @Test
+    fun rejectsInvalidCvvLengthsAndNonDigits() {
+        listOf("0", "07", "12345", "12a", "12 3", "12-3").forEach { badCvv ->
+            val result = validateNewCardInput("Test", "4000123456789010", "08/29", "Amira", badCvv)
+            assertTrue("Expected invalid for CVV '$badCvv', got $result", result is CardValidationResult.Invalid)
+            assertEquals(
+                setOf(CardValidationError.CVV_INVALID),
+                (result as CardValidationResult.Invalid).errors,
+            )
+        }
+    }
 }

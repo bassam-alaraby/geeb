@@ -52,12 +52,24 @@ fun CardBackView(
 
     val formattedNumber = details.formattedNumber()
     val formattedExpiry = details.formattedExpiry()
-    val accessibleDescription = stringResource(
-        R.string.card_back_accessibility_description,
-        card.label,
-        formattedNumber,
-        formattedExpiry,
-    )
+    val cardholderName = details.cardholderName?.takeIf { it.isNotBlank() }
+    val cvv = details.cvv?.takeIf { it.isNotBlank() }
+    val accessibleDescription = buildList {
+        add(
+            stringResource(
+                R.string.card_back_accessibility_description,
+                card.label,
+                formattedNumber,
+                formattedExpiry,
+            ),
+        )
+        cardholderName?.let {
+            add(stringResource(R.string.card_back_accessibility_cardholder, it))
+        }
+        cvv?.let {
+            add(stringResource(R.string.card_back_accessibility_cvv, it))
+        }
+    }.joinToString(separator = " ")
 
     Box(
         modifier = modifier
@@ -71,17 +83,17 @@ fun CardBackView(
             },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
+                    .height(24.dp)
                     .background(stripeColor),
             )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
@@ -92,7 +104,7 @@ fun CardBackView(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = stringResource(R.string.card_back_number_label),
@@ -135,6 +147,55 @@ fun CardBackView(
                                 ),
                                 color = contentColor,
                                 modifier = Modifier.testTag("card_back_expiry"),
+                            )
+                        }
+
+                        if (cvv != null) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                horizontalAlignment = Alignment.End,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.card_back_cvv_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedContentColor,
+                                )
+                                Text(
+                                    text = cvv,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = contentColor,
+                                    modifier = Modifier.testTag("card_back_cvv"),
+                                )
+                            }
+                        }
+                    }
+
+                    if (cardholderName != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.card_back_cardholder_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mutedContentColor,
+                            )
+                            Text(
+                                text = cardholderName,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("card_back_cardholder_name"),
                             )
                         }
                     }

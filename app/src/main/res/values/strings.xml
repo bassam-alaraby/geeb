@@ -51,4 +51,15 @@
     <string name="card_back_number_label">Card number</string>
     <string name="card_back_expiry_label">Expiry</string>
     <string name="card_back_accessibility_description">%1$s back. Number %2$s. Expiry %3$s.</string>
+
+    <string name="field_cardholder_name">Cardholder name (optional)</string>
+    <string name="field_cardholder_name_placeholder">Name on card</string>
+    <string name="field_cardholder_name_helper">Hidden on the card front by default</string>
+    <string name="field_cvv">CVV (optional)</string>
+    <string name="field_cvv_helper">3 or 4 digits, if saved</string>
+    <string name="error_cvv_invalid">Enter 3 or 4 digits, or leave blank.</string>
+    <string name="card_back_cvv_label">CVV</string>
+    <string name="card_back_cardholder_label">Cardholder</string>
+    <string name="card_back_accessibility_cardholder">Cardholder %1$s.</string>
+    <string name="card_back_accessibility_cvv">CVV %1$s.</string>
 </resources>

@@ -53,6 +53,7 @@ import dev.geeb.wallet.ui.components.CardFrontView
 
 private const val MAX_NUMBER_DIGITS = 19
 private const val MAX_EXPIRY_DIGITS = 4
+private const val MAX_CVV_DIGITS = 4
 
 /**
  * Manual card entry screen with live front preview.
@@ -67,6 +68,8 @@ fun AddCardScreen(
     var label by remember { mutableStateOf("") }
     var numberDigits by remember { mutableStateOf("") }
     var expiryDigits by remember { mutableStateOf("") }
+    var cardholderName by remember { mutableStateOf("") }
+    var cvvDigits by remember { mutableStateOf("") }
     var validationErrors by remember { mutableStateOf<Set<CardValidationError>>(emptySet()) }
     var saveErrorRes by remember { mutableStateOf<Int?>(null) }
 
@@ -74,7 +77,14 @@ fun AddCardScreen(
 
     fun submit() {
         saveErrorRes = null
-        when (val result = validateNewCardInput(label, numberDigits, formattedExpiryInput)) {
+        val result = validateNewCardInput(
+            rawLabel = label,
+            rawNumber = numberDigits,
+            rawExpiry = formattedExpiryInput,
+            rawCardholderName = cardholderName,
+            rawCvv = cvvDigits,
+        )
+        when (result) {
             is CardValidationResult.Invalid -> {
                 validationErrors = result.errors
             }
@@ -86,6 +96,8 @@ fun AddCardScreen(
                     label = ""
                     numberDigits = ""
                     expiryDigits = ""
+                    cardholderName = ""
+                    cvvDigits = ""
                 } catch (_: WalletStorageException.SecureAuthUnavailable) {
                     saveErrorRes = R.string.error_secure_auth_required
                 } catch (_: Throwable) {
@@ -146,7 +158,9 @@ fun AddCardScreen(
                 CardFrontView(
                     card = previewCard,
                     visibility = CardFrontVisibility(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_card_preview"),
                 )
 
                 OutlinedTextField(
@@ -237,11 +251,60 @@ fun AddCardScreen(
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
+                        imeAction = ImeAction.Next,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_card_expiry"),
+                )
+
+                OutlinedTextField(
+                    value = cardholderName,
+                    onValueChange = { cardholderName = it },
+                    label = { Text(stringResource(R.string.field_cardholder_name)) },
+                    placeholder = { Text(stringResource(R.string.field_cardholder_name_placeholder)) },
+                    supportingText = { Text(stringResource(R.string.field_cardholder_name_helper)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_cardholder_name"),
+                )
+
+                OutlinedTextField(
+                    value = cvvDigits,
+                    onValueChange = { raw ->
+                        cvvDigits = raw.filter { it in '0'..'9' }.take(MAX_CVV_DIGITS)
+                        if (CardValidationError.CVV_INVALID in validationErrors) {
+                            validationErrors = validationErrors - CardValidationError.CVV_INVALID
+                        }
+                    },
+                    label = { Text(stringResource(R.string.field_cvv)) },
+                    isError = CardValidationError.CVV_INVALID in validationErrors,
+                    supportingText = {
+                        Text(
+                            text = stringResource(
+                                if (CardValidationError.CVV_INVALID in validationErrors) {
+                                    R.string.error_cvv_invalid
+                                } else {
+                                    R.string.field_cvv_helper
+                                },
+                            ),
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_card_cvv"),
                 )
 
                 saveErrorRes?.let { messageRes ->

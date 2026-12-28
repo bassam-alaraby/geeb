@@ -12,6 +12,8 @@ data class NewCardInput(
     val expiryYear: Int,
     val network: CardNetwork = CardNetwork.OTHER,
     val colorArgb: Long = DEFAULT_CARD_COLOR_ARGB,
+    val cardholderName: String? = null,
+    val cvv: String? = null,
 ) {
     override fun toString(): String = "NewCardInput(label=$label, redacted=true)"
 }
@@ -20,6 +22,7 @@ enum class CardValidationError {
     LABEL_REQUIRED,
     NUMBER_INVALID,
     EXPIRY_INVALID,
+    CVV_INVALID,
 }
 
 sealed interface CardValidationResult {
@@ -30,11 +33,15 @@ sealed interface CardValidationResult {
 private val ExpiryPattern = Regex("""^(0[1-9]|1[0-2])/(\d{2})$""")
 private const val MIN_CARD_NUMBER_LENGTH = 12
 private const val MAX_CARD_NUMBER_LENGTH = 19
+private const val MIN_CVV_LENGTH = 3
+private const val MAX_CVV_LENGTH = 4
 
 fun validateNewCardInput(
     rawLabel: String,
     rawNumber: String,
     rawExpiry: String,
+    rawCardholderName: String = "",
+    rawCvv: String = "",
 ): CardValidationResult {
     val errors = linkedSetOf<CardValidationError>()
 
@@ -55,6 +62,18 @@ fun validateNewCardInput(
         errors += CardValidationError.EXPIRY_INVALID
     }
 
+    val cardholderName = rawCardholderName.trim().takeIf { it.isNotEmpty() }
+
+    val trimmedCvv = rawCvv.trim()
+    val cvv = if (trimmedCvv.isEmpty()) {
+        null
+    } else if (trimmedCvv.length in MIN_CVV_LENGTH..MAX_CVV_LENGTH && trimmedCvv.all { it in '0'..'9' }) {
+        trimmedCvv
+    } else {
+        errors += CardValidationError.CVV_INVALID
+        null
+    }
+
     if (errors.isNotEmpty()) {
         return CardValidationResult.Invalid(errors)
     }
@@ -67,6 +86,8 @@ fun validateNewCardInput(
             number = normalizedNumber,
             expiryMonth = month,
             expiryYear = year,
+            cardholderName = cardholderName,
+            cvv = cvv,
         ),
     )
 }
@@ -80,6 +101,8 @@ data class CardPaymentDetails(
     val number: String,
     val expiryMonth: Int,
     val expiryYear: Int,
+    val cardholderName: String? = null,
+    val cvv: String? = null,
 ) {
     fun formattedNumber(): String = number.chunked(4).joinToString(" ")
 
