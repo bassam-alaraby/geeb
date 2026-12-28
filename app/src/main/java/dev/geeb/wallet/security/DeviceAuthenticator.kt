@@ -1,5 +1,6 @@
 package dev.geeb.wallet.security
 
+import android.os.Build
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -7,7 +8,7 @@ import androidx.fragment.app.FragmentActivity
 import javax.crypto.Cipher
 
 sealed interface DeviceAuthResult {
-    data class Succeeded(val unlockedCipher: Cipher) : DeviceAuthResult
+    data class Succeeded(val unlockedCipher: Cipher?) : DeviceAuthResult
     data object Cancelled : DeviceAuthResult
     data class Failed(val notice: RevealStatusNotice) : DeviceAuthResult
 }
@@ -16,14 +17,16 @@ interface CardAuthenticator {
     fun authenticate(
         title: String,
         subtitle: String,
-        decryptCipher: Cipher,
+        decryptCipher: Cipher?,
         onResult: (DeviceAuthResult) -> Unit,
     )
 }
 
 /**
- * Invokes Android's native BiometricPrompt with BIOMETRIC_STRONG | DEVICE_CREDENTIAL
- * bound directly to a Keystore decryption Cipher via CryptoObject.
+ * Invokes Android's native BiometricPrompt with BIOMETRIC_STRONG | DEVICE_CREDENTIAL.
+ * On API 30+, binds authentication directly to a Keystore decryption Cipher via CryptoObject.
+ * On API 26-29, omits CryptoObject because AndroidX rejects combining it with DEVICE_CREDENTIAL;
+ * the caller initializes the short-window auth-bound Keystore cipher only after success.
  * Geeb never collects a phone PIN itself.
  */
 class AndroidBiometricCardAuthenticator(
@@ -33,7 +36,7 @@ class AndroidBiometricCardAuthenticator(
     override fun authenticate(
         title: String,
         subtitle: String,
-        decryptCipher: Cipher,
+        decryptCipher: Cipher?,
         onResult: (DeviceAuthResult) -> Unit,
     ) {
         var delivered = false
@@ -43,17 +46,27 @@ class AndroidBiometricCardAuthenticator(
             onResult(result)
         }
 
+        val useCryptoObject = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        if (useCryptoObject && decryptCipher == null) {
+            deliver(DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED))
+            return
+        }
+
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
             activity,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val cipher = result.cryptoObject?.cipher
-                    if (cipher != null) {
-                        deliver(DeviceAuthResult.Succeeded(cipher))
+                    if (useCryptoObject) {
+                        val cipher = result.cryptoObject?.cipher
+                        if (cipher != null) {
+                            deliver(DeviceAuthResult.Succeeded(cipher))
+                        } else {
+                            deliver(DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED))
+                        }
                     } else {
-                        deliver(DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED))
+                        deliver(DeviceAuthResult.Succeeded(null))
                     }
                 }
 
@@ -88,6 +101,10 @@ class AndroidBiometricCardAuthenticator(
             )
             .build()
 
-        prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(decryptCipher))
+        if (useCryptoObject && decryptCipher != null) {
+            prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(decryptCipher))
+        } else {
+            prompt.authenticate(promptInfo)
+        }
     }
 }

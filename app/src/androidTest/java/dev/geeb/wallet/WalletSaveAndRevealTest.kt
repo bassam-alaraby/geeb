@@ -40,12 +40,14 @@ class WalletSaveAndRevealTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private enum class AuthOutcome { CANCEL, FAIL, SUCCEED }
+
     @Test
     fun addValidateSaveInspectCancelFailRevealAndLockFlows() {
         var cards by mutableStateOf<List<CardFront>>(emptyList())
         val savedDetails = mutableMapOf<String, CardPaymentDetails>()
         val controller = RevealSessionController()
-        var nextBehavior = "cancel"
+        var nextBehavior = AuthOutcome.CANCEL
         var lastFlipRequestedCardId: String? = null
         var authRequestCount = 0
 
@@ -75,9 +77,9 @@ class WalletSaveAndRevealTest {
                         lastFlipRequestedCardId = card.id
                         val gen = controller.beginAuthentication(card.id) ?: return@WalletScreen
                         when (nextBehavior) {
-                            "cancel" -> controller.onAuthenticationCancelled(gen)
-                            "fail" -> controller.onAuthenticationFailed(gen, RevealStatusNotice.AUTH_FAILED)
-                            "succeed" -> controller.onAuthenticationSucceeded(gen, savedDetails.getValue(card.id))
+                            AuthOutcome.CANCEL -> controller.onAuthenticationCancelled(gen)
+                            AuthOutcome.FAIL -> controller.onAuthenticationFailed(gen, RevealStatusNotice.AUTH_FAILED)
+                            AuthOutcome.SUCCEED -> controller.onAuthenticationSucceeded(gen, savedDetails.getValue(card.id))
                         }
                     },
                 )
@@ -128,7 +130,7 @@ class WalletSaveAndRevealTest {
         assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Cancelling auth leaves front locked with no partial values.
-        nextBehavior = "cancel"
+        nextBehavior = AuthOutcome.CANCEL
         composeRule.onNodeWithTag("flip_card_button").performClick()
         composeRule.waitForIdle()
         assertEquals(firstCard.id, lastFlipRequestedCardId)
@@ -136,7 +138,7 @@ class WalletSaveAndRevealTest {
         assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Failing auth leaves front locked with no partial values.
-        nextBehavior = "fail"
+        nextBehavior = AuthOutcome.FAIL
         composeRule.onNodeWithTag("flip_card_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Unlock failed. Card stayed locked.").assertIsDisplayed()
@@ -144,7 +146,7 @@ class WalletSaveAndRevealTest {
 
         // Successful auth reveals ONLY the selected card's details after passing halfway in flip animation.
         composeRule.mainClock.autoAdvance = false
-        nextBehavior = "succeed"
+        nextBehavior = AuthOutcome.SUCCEED
         composeRule.onNodeWithTag("flip_card_button").performClick()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(80L)

@@ -297,8 +297,9 @@ fun WalletScreen(
 
             if (activeCard != null) {
                 val scrimDescription = stringResource(R.string.scrim_close_description)
+                val activeCardRevealed = activeRevealedDetails != null && flipAngle.value > 90f
                 val centeredStateDescription = stringResource(
-                    if (activeRevealedDetails != null && flipAngle.value > 90f) {
+                    if (activeCardRevealed) {
                         R.string.revealed_card_state_description
                     } else {
                         R.string.centered_card_state_description
@@ -351,8 +352,6 @@ fun WalletScreen(
                         },
                 )
 
-                val showingBack = activeRevealedDetails != null && flipAngle.value > 90f
-
                 Box(
                     modifier = Modifier
                         .offset {
@@ -381,7 +380,7 @@ fun WalletScreen(
                             stateDescription = centeredStateDescription
                         },
                 ) {
-                    if (activeRevealedDetails != null && flipAngle.value > 90f) {
+                    if (activeCardRevealed && activeRevealedDetails != null) {
                         CardBackView(
                             card = activeCard,
                             details = activeRevealedDetails,

@@ -30,8 +30,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -59,15 +57,12 @@ fun CardFrontView(
     visibility: CardFrontVisibility,
     modifier: Modifier = Modifier,
 ) {
-    val baseColor = Color(card.colorArgb)
-    val isDarkCard = baseColor.luminance() < 0.45f
-    val contentColor = if (isDarkCard) Color(0xFFF4F7F5) else Color(0xFF151C18)
-    val mutedContentColor = contentColor.copy(alpha = if (isDarkCard) 0.78f else 0.72f)
-    val pillBackground = if (isDarkCard) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
-    val borderColor = if (isDarkCard) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
-
-    val topHighlight = lerp(baseColor, Color.White, if (isDarkCard) 0.12f else 0.22f)
-    val bottomShade = lerp(baseColor, Color.Black, if (isDarkCard) 0.24f else 0.08f)
+    val palette = cardPaletteFor(card.colorArgb)
+    val isDarkCard = palette.isDarkCard
+    val contentColor = palette.contentColor
+    val mutedContentColor = palette.mutedContentColor
+    val pillBackground = palette.pillBackground
+    val borderColor = palette.borderColor
 
     val shape = RoundedCornerShape(CardCornerRadius)
 
@@ -81,13 +76,7 @@ fun CardFrontView(
         modifier = modifier
             .aspectRatio(CARD_ASPECT_RATIO)
             .clip(shape)
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(topHighlight, baseColor, bottomShade),
-                    start = Offset.Zero,
-                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                ),
-            )
+            .background(brush = palette.backgroundBrush)
             .border(width = 1.dp, color = borderColor, shape = shape)
             .padding(horizontal = 20.dp, vertical = 18.dp)
             .semantics(mergeDescendants = true) {

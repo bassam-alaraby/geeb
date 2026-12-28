@@ -19,11 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -47,15 +43,11 @@ fun CardBackView(
     details: CardPaymentDetails,
     modifier: Modifier = Modifier,
 ) {
-    val baseColor = Color(card.colorArgb)
-    val isDarkCard = baseColor.luminance() < 0.45f
-    val contentColor = if (isDarkCard) Color(0xFFF4F7F5) else Color(0xFF151C18)
-    val mutedContentColor = contentColor.copy(alpha = if (isDarkCard) 0.72f else 0.68f)
-    val borderColor = if (isDarkCard) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
-    val stripeColor = if (isDarkCard) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.20f)
-
-    val topShade = lerp(baseColor, Color.Black, if (isDarkCard) 0.18f else 0.06f)
-    val bottomShade = lerp(baseColor, Color.Black, if (isDarkCard) 0.34f else 0.16f)
+    val palette = cardPaletteFor(card.colorArgb)
+    val contentColor = palette.contentColor
+    val mutedContentColor = palette.mutedContentColor
+    val borderColor = palette.borderColor
+    val stripeColor = if (palette.isDarkCard) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.20f)
     val shape = RoundedCornerShape(CardCornerRadius)
 
     val formattedNumber = details.formattedNumber()
@@ -71,13 +63,7 @@ fun CardBackView(
         modifier = modifier
             .aspectRatio(CARD_ASPECT_RATIO)
             .clip(shape)
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(topShade, baseColor, bottomShade),
-                    start = Offset.Zero,
-                    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                ),
-            )
+            .background(brush = palette.backgroundBrush)
             .border(width = 1.dp, color = borderColor, shape = shape)
             .testTag("revealed_card_back")
             .semantics(mergeDescendants = true) {

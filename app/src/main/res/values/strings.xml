@@ -18,7 +18,6 @@
     <string name="action_save_card">Save card</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_flip_card">Flip Card</string>
-    <string name="action_back">Back</string>
 
     <string name="add_card_title">Add card</string>
     <string name="add_card_preview_fallback">Card label</string>

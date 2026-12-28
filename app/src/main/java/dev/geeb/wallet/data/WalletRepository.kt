@@ -93,11 +93,7 @@ class WalletRepository(
             throw WalletStorageException.KeyUnavailable(e)
         }
         return try {
-            decodeFronts(plaintext)
-        } catch (e: IOException) {
-            throw WalletStorageException.CorruptedData(e)
-        } catch (e: IllegalArgumentException) {
-            throw WalletStorageException.CorruptedData(e)
+            decodeOrCorrupt { decodeFronts(plaintext) }
         } finally {
             plaintext.fill(0)
         }
@@ -182,11 +178,7 @@ class WalletRepository(
         }
 
         return try {
-            decodePaymentRecord(cardId, plaintext)
-        } catch (e: IOException) {
-            throw WalletStorageException.CorruptedData(e)
-        } catch (e: IllegalArgumentException) {
-            throw WalletStorageException.CorruptedData(e)
+            decodeOrCorrupt { decodePaymentRecord(cardId, plaintext) }
         } finally {
             plaintext.fill(0)
         }
@@ -194,14 +186,17 @@ class WalletRepository(
 
     private fun loadPaymentEnvelopes(): Map<String, EncryptedPaymentEnvelope> {
         if (!paymentsFile.exists()) return emptyMap()
-        return try {
-            decodePaymentEnvelopes(paymentsFile.readBytes())
+        return decodeOrCorrupt { decodePaymentEnvelopes(paymentsFile.readBytes()) }
+    }
+
+    private fun <T> decodeOrCorrupt(block: () -> T): T =
+        try {
+            block()
         } catch (e: IOException) {
             throw WalletStorageException.CorruptedData(e)
         } catch (e: IllegalArgumentException) {
             throw WalletStorageException.CorruptedData(e)
         }
-    }
 
     private fun ensureStorageDir() {
         if (!storageDir.exists() && !storageDir.mkdirs()) {

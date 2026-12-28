@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -102,20 +103,19 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun requestFlipCard(card: CardFront) {
-        val cipher = try {
-            repository.prepareRevealCipher()
-        } catch (_: WalletStorageException.SecureAuthUnavailable) {
-            revealController.showNotice(RevealStatusNotice.SECURE_AUTH_UNAVAILABLE)
-            return
-        } catch (_: WalletStorageException.KeyInvalidated) {
-            revealController.showNotice(RevealStatusNotice.KEY_INVALIDATED)
-            return
-        } catch (_: WalletStorageException.KeyUnavailable) {
-            revealController.showNotice(RevealStatusNotice.KEY_UNAVAILABLE)
-            return
-        } catch (_: Throwable) {
-            revealController.showNotice(RevealStatusNotice.DATA_ERROR)
-            return
+        val useCryptoObject = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val cipher = if (useCryptoObject) {
+            try {
+                repository.prepareRevealCipher()
+            } catch (e: WalletStorageException) {
+                revealController.showNotice(e.toRevealNotice())
+                return
+            } catch (_: Throwable) {
+                revealController.showNotice(RevealStatusNotice.DATA_ERROR)
+                return
+            }
+        } else {
+            null
         }
 
         val generation = revealController.beginAuthentication(card.id) ?: return
@@ -135,17 +135,25 @@ class MainActivity : FragmentActivity() {
 
                 is DeviceAuthResult.Succeeded -> {
                     try {
-                        val details = repository.decryptPaymentDetails(card.id, result.unlockedCipher)
+                        val unlockedCipher = result.unlockedCipher ?: repository.prepareRevealCipher()
+                        val details = repository.decryptPaymentDetails(card.id, unlockedCipher)
                         revealController.onAuthenticationSucceeded(generation, details)
-                    } catch (_: WalletStorageException.KeyInvalidated) {
-                        revealController.onAuthenticationFailed(generation, RevealStatusNotice.KEY_INVALIDATED)
-                    } catch (_: WalletStorageException.KeyUnavailable) {
-                        revealController.onAuthenticationFailed(generation, RevealStatusNotice.KEY_UNAVAILABLE)
+                    } catch (e: WalletStorageException) {
+                        revealController.onAuthenticationFailed(generation, e.toRevealNotice())
                     } catch (_: Throwable) {
                         revealController.onAuthenticationFailed(generation, RevealStatusNotice.DATA_ERROR)
                     }
                 }
             }
         }
+    }
+
+    private fun WalletStorageException.toRevealNotice(): RevealStatusNotice = when (this) {
+        is WalletStorageException.SecureAuthUnavailable -> RevealStatusNotice.SECURE_AUTH_UNAVAILABLE
+        is WalletStorageException.KeyInvalidated -> RevealStatusNotice.KEY_INVALIDATED
+        is WalletStorageException.KeyUnavailable -> RevealStatusNotice.KEY_UNAVAILABLE
+        is WalletStorageException.PaymentRecordMissing,
+        is WalletStorageException.CorruptedData,
+        -> RevealStatusNotice.DATA_ERROR
     }
 }

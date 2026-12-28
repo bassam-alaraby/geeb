@@ -33,6 +33,9 @@ private const val GCM_TAG_LENGTH_BITS = 128
 private const val RSA_OAEP_TRANSFORMATION = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
 private const val LEGACY_AUTH_WINDOW_SECONDS = 5
 
+private fun loadAndroidKeyStore(): KeyStore =
+    KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
+
 private fun oaepParameterSpec(): OAEPParameterSpec = OAEPParameterSpec(
     "SHA-256",
     "MGF1",
@@ -58,7 +61,7 @@ class AndroidKeystoreFrontCipher(
     }
 
     override fun decrypt(blob: EncryptedBlob): ByteArray {
-        val keyStore = loadKeyStore()
+        val keyStore = loadAndroidKeyStore()
         val secretKey = keyStore.getKey(keyAlias, null) as? SecretKey
             ?: throw WalletStorageException.KeyUnavailable()
         return try {
@@ -71,7 +74,7 @@ class AndroidKeystoreFrontCipher(
     }
 
     private fun getOrCreateKey(): SecretKey {
-        val keyStore = loadKeyStore()
+        val keyStore = loadAndroidKeyStore()
         (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE_PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
@@ -86,9 +89,6 @@ class AndroidKeystoreFrontCipher(
         generator.init(spec)
         return generator.generateKey()
     }
-
-    private fun loadKeyStore(): KeyStore =
-        KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
 }
 
 /**
@@ -124,7 +124,7 @@ class AndroidKeystorePaymentKeyProtector(
 
     override fun prepareDecryptCipher(): Cipher {
         ensureSecureAuthAvailable()
-        val keyStore = loadKeyStore()
+        val keyStore = loadAndroidKeyStore()
         val privateKey = keyStore.getKey(keyAlias, null) as? PrivateKey
             ?: throw WalletStorageException.KeyUnavailable()
         return try {
@@ -144,7 +144,7 @@ class AndroidKeystorePaymentKeyProtector(
         } catch (e: KeyPermanentlyInvalidatedException) {
             throw WalletStorageException.KeyInvalidated(e)
         } catch (e: GeneralSecurityException) {
-            throw WalletStorageException.KeyInvalidated(e)
+            throw WalletStorageException.KeyUnavailable(e)
         }
 
     fun isSecureAuthAvailable(): Boolean {
@@ -171,7 +171,7 @@ class AndroidKeystorePaymentKeyProtector(
     }
 
     private fun getOrCreatePublicKey(): PublicKey {
-        val keyStore = loadKeyStore()
+        val keyStore = loadAndroidKeyStore()
         keyStore.getCertificate(keyAlias)?.publicKey?.let { return it }
 
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, ANDROID_KEYSTORE_PROVIDER)
@@ -202,7 +202,4 @@ class AndroidKeystorePaymentKeyProtector(
             throw WalletStorageException.SecureAuthUnavailable(e)
         }
     }
-
-    private fun loadKeyStore(): KeyStore =
-        KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
 }
