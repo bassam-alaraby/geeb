@@ -17,6 +17,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -48,6 +53,7 @@ import dev.geeb.wallet.model.CardValidationError
 import dev.geeb.wallet.model.CardValidationResult
 import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
 import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.model.detectCardNetwork
 import dev.geeb.wallet.model.validateNewCardInput
 import dev.geeb.wallet.ui.components.CardFrontView
 
@@ -59,6 +65,7 @@ private const val MAX_CVV_DIGITS = 4
  * Manual card entry screen with live front preview.
  * Keeps entered sensitive values strictly in ephemeral remember state (never rememberSaveable).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddCardScreen(
     onSaveCard: (NewCardInput) -> Unit,
@@ -70,10 +77,14 @@ fun AddCardScreen(
     var expiryDigits by remember { mutableStateOf("") }
     var cardholderName by remember { mutableStateOf("") }
     var cvvDigits by remember { mutableStateOf("") }
+    var selectedNetwork by remember { mutableStateOf(CardNetwork.OTHER) }
+    var isNetworkManuallyOverridden by remember { mutableStateOf(false) }
+    var networkMenuExpanded by remember { mutableStateOf(false) }
     var validationErrors by remember { mutableStateOf<Set<CardValidationError>>(emptySet()) }
     var saveErrorRes by remember { mutableStateOf<Int?>(null) }
 
     val formattedExpiryInput = formatExpiryInput(expiryDigits)
+    val suggestedNetwork = detectCardNetwork(numberDigits)
 
     fun submit() {
         saveErrorRes = null
@@ -83,6 +94,7 @@ fun AddCardScreen(
             rawExpiry = formattedExpiryInput,
             rawCardholderName = cardholderName,
             rawCvv = cvvDigits,
+            network = selectedNetwork,
         )
         when (result) {
             is CardValidationResult.Invalid -> {
@@ -98,6 +110,9 @@ fun AddCardScreen(
                     expiryDigits = ""
                     cardholderName = ""
                     cvvDigits = ""
+                    selectedNetwork = CardNetwork.OTHER
+                    isNetworkManuallyOverridden = false
+                    networkMenuExpanded = false
                 } catch (_: WalletStorageException.SecureAuthUnavailable) {
                     saveErrorRes = R.string.error_secure_auth_required
                 } catch (_: Throwable) {
@@ -112,7 +127,7 @@ fun AddCardScreen(
     val previewCard = CardFront(
         id = "preview",
         label = label.trim().ifEmpty { stringResource(R.string.add_card_preview_fallback) },
-        network = CardNetwork.OTHER,
+        network = selectedNetwork,
         colorArgb = DEFAULT_CARD_COLOR_ARGB,
     )
 
@@ -195,6 +210,9 @@ fun AddCardScreen(
                     onValueChange = { raw ->
                         val digitsOnly = raw.filter { it in '0'..'9' }.take(MAX_NUMBER_DIGITS)
                         numberDigits = digitsOnly
+                        if (!isNetworkManuallyOverridden) {
+                            selectedNetwork = detectCardNetwork(digitsOnly) ?: CardNetwork.OTHER
+                        }
                         if (CardValidationError.NUMBER_INVALID in validationErrors) {
                             validationErrors = validationErrors - CardValidationError.NUMBER_INVALID
                         }
@@ -228,6 +246,57 @@ fun AddCardScreen(
                         .fillMaxWidth()
                         .testTag("input_card_number"),
                 )
+
+                ExposedDropdownMenuBox(
+                    expanded = networkMenuExpanded,
+                    onExpandedChange = { networkMenuExpanded = it },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedTextField(
+                        value = selectedNetwork.displayName,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.field_card_network)) },
+                        supportingText = {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        isNetworkManuallyOverridden -> R.string.field_card_network_manual
+                                        suggestedNetwork != null -> R.string.field_card_network_suggested
+                                        else -> R.string.field_card_network_helper
+                                    },
+                                ),
+                            )
+                        },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = networkMenuExpanded)
+                        },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .testTag("input_card_network"),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = networkMenuExpanded,
+                        onDismissRequest = { networkMenuExpanded = false },
+                        modifier = Modifier.testTag("card_network_menu"),
+                    ) {
+                        CardNetwork.entries.forEach { network ->
+                            DropdownMenuItem(
+                                text = { Text(network.displayName) },
+                                onClick = {
+                                    selectedNetwork = network
+                                    isNetworkManuallyOverridden = true
+                                    networkMenuExpanded = false
+                                },
+                                contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
+                                modifier = Modifier.testTag("card_network_option_${network.name}"),
+                            )
+                        }
+                    }
+                }
 
                 OutlinedTextField(
                     value = expiryDigits,

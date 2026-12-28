@@ -1,5 +1,6 @@
 package dev.geeb.wallet
 
+import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.model.CardPaymentDetails
 import dev.geeb.wallet.model.CardValidationError
 import dev.geeb.wallet.model.CardValidationResult
@@ -136,5 +137,28 @@ class CardInputValidationTest {
                 (result as CardValidationResult.Invalid).errors,
             )
         }
+    }
+
+    @Test
+    fun preservesExplicitOrDefaultCardNetworkAndAllowsUnknownNetwork() {
+        val defaulted = (validateNewCardInput("Default", "4000123456789010", "08/29")
+            as CardValidationResult.Valid).input
+        assertEquals(CardNetwork.OTHER, defaulted.network)
+
+        val overridden = (validateNewCardInput(
+            rawLabel = "Corrected",
+            rawNumber = "4000123456789010",
+            rawExpiry = "08/29",
+            network = CardNetwork.MEEZA,
+        ) as CardValidationResult.Valid).input
+        assertEquals(CardNetwork.MEEZA, overridden.network)
+
+        val unknownPrefixAsOther = (validateNewCardInput(
+            rawLabel = "Unknown BIN",
+            rawNumber = "9999000011112222",
+            rawExpiry = "08/29",
+            network = CardNetwork.OTHER,
+        ) as CardValidationResult.Valid).input
+        assertEquals(CardNetwork.OTHER, unknownPrefixAsOther.network)
     }
 }

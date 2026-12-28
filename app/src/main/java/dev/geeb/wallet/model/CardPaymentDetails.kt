@@ -42,6 +42,7 @@ fun validateNewCardInput(
     rawExpiry: String,
     rawCardholderName: String = "",
     rawCvv: String = "",
+    network: CardNetwork = CardNetwork.OTHER,
 ): CardValidationResult {
     val errors = linkedSetOf<CardValidationError>()
 
@@ -86,6 +87,7 @@ fun validateNewCardInput(
             number = normalizedNumber,
             expiryMonth = month,
             expiryYear = year,
+            network = network,
             cardholderName = cardholderName,
             cvv = cvv,
         ),
