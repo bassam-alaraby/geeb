@@ -14,6 +14,7 @@ data class NewCardInput(
     val colorArgb: Long = DEFAULT_CARD_COLOR_ARGB,
     val cardholderName: String? = null,
     val cvv: String? = null,
+    val tags: List<String> = emptyList(),
 ) {
     override fun toString(): String = "NewCardInput(label=$label, redacted=true)"
 }
@@ -43,6 +44,7 @@ fun validateNewCardInput(
     rawCardholderName: String = "",
     rawCvv: String = "",
     network: CardNetwork = CardNetwork.OTHER,
+    rawTags: List<String> = emptyList(),
 ): CardValidationResult {
     val errors = linkedSetOf<CardValidationError>()
 
@@ -81,6 +83,7 @@ fun validateNewCardInput(
 
     val month = expiryMatch!!.groupValues[1].toInt()
     val year = expiryMatch.groupValues[2].toInt()
+    val tags = normalizeTagList(rawTags)
     return CardValidationResult.Valid(
         NewCardInput(
             label = label,
@@ -90,6 +93,7 @@ fun validateNewCardInput(
             network = network,
             cardholderName = cardholderName,
             cvv = cvv,
+            tags = tags,
         ),
     )
 }

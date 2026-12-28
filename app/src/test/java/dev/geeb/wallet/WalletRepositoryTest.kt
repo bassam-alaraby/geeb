@@ -570,4 +570,117 @@ class WalletRepositoryTest {
         assertEquals(CardNetwork.entries, loadedFronts.map { it.network })
         assertEquals(0, paymentProtector.paymentAccessCount)
     }
+
+    @Test
+    fun persistsSharedAndDistinctTagsReusesCanonicalCasingAndRenamesOrDeletesWithoutTouchingPaymentKey() {
+        val dir = tempFolder.newFolder("wallet-tags")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val travelCard = repo.saveCard(
+            NewCardInput(
+                label = "Travel Visa",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+                network = CardNetwork.VISA,
+                tags = listOf("  Debit ", "Travel", "debit"),
+            ),
+        )
+        val prepaidCard = repo.saveCard(
+            NewCardInput(
+                label = "Online Meeza",
+                number = "5078030000000002",
+                expiryMonth = 9,
+                expiryYear = 30,
+                network = CardNetwork.MEEZA,
+                tags = listOf("debit", "Prepaid"),
+            ),
+        )
+        val untaggedCard = repo.saveCard(
+            NewCardInput(
+                label = "Untagged Card",
+                number = "5555444433330003",
+                expiryMonth = 10,
+                expiryYear = 31,
+                network = CardNetwork.MASTERCARD,
+                tags = emptyList(),
+            ),
+        )
+
+        assertEquals(listOf("Debit", "Travel"), travelCard.tags)
+        assertEquals(listOf("Debit", "Prepaid"), prepaidCard.tags)
+        assertEquals(emptyList<String>(), untaggedCard.tags)
+
+        // Tags are stored encrypted in wallet_fronts.enc, never plaintext on disk.
+        val allDiskBytes = dir.listFiles().orEmpty()
+            .joinToString(separator = "\n") { it.readBytes().toString(Charsets.ISO_8859_1) }
+        listOf("Debit", "Travel", "Prepaid").forEach { tag ->
+            assertFalse("Tag '$tag' leaked as plaintext on disk", allDiskBytes.contains(tag))
+        }
+
+        // Duplicate and blank renames fail without altering cards.
+        assertEquals(
+            dev.geeb.wallet.data.RenameTagResult.InvalidName,
+            repo.renameTag("Debit", "   "),
+        )
+        assertEquals(
+            dev.geeb.wallet.data.RenameTagResult.DuplicateName,
+            repo.renameTag("Debit", "travel"),
+        )
+        assertEquals(
+            dev.geeb.wallet.data.RenameTagResult.NotFound,
+            repo.renameTag("Missing", "Renamed"),
+        )
+
+        // Case-only rename is allowed and updates all linked cards.
+        val caseRename = repo.renameTag("Debit", "debit")
+        assertTrue(caseRename is dev.geeb.wallet.data.RenameTagResult.Renamed)
+        assertEquals("debit", (caseRename as dev.geeb.wallet.data.RenameTagResult.Renamed).newName)
+
+        // Rename shared tag across cards and verify cold-start persistence.
+        val renamed = repo.renameTag("debit", "Checking")
+        assertTrue(renamed is dev.geeb.wallet.data.RenameTagResult.Renamed)
+        assertEquals(
+            "Renaming tags must never access the auth-bound payment key",
+            0,
+            paymentProtector.paymentAccessCount,
+        )
+
+        val afterRename = WalletRepository(dir, frontCipher, paymentProtector).loadFronts()
+        assertEquals(listOf("Checking", "Travel"), afterRename[0].tags)
+        assertEquals(listOf("Checking", "Prepaid"), afterRename[1].tags)
+        assertEquals(emptyList<String>(), afterRename[2].tags)
+
+        // Delete a shared tag: only its associations disappear; all cards and other tags stay intact.
+        assertFalse(repo.deleteTag("Nonexistent"))
+        assertTrue(repo.deleteTag("Checking"))
+        assertEquals(
+            "Deleting tags must never access the auth-bound payment key",
+            0,
+            paymentProtector.paymentAccessCount,
+        )
+
+        val afterDelete = WalletRepository(dir, frontCipher, paymentProtector)
+        val finalFronts = afterDelete.loadFronts()
+        assertEquals(3, finalFronts.size)
+        assertEquals(listOf("Travel"), finalFronts[0].tags)
+        assertEquals(listOf("Prepaid"), finalFronts[1].tags)
+        assertEquals(emptyList<String>(), finalFronts[2].tags)
+
+        // Encrypted payment records for every card remain intact and decryptable.
+        assertEquals(
+            "4000123456789001",
+            afterDelete.decryptPaymentDetails(travelCard.id, afterDelete.prepareRevealCipher()).number,
+        )
+        assertEquals(
+            "5078030000000002",
+            afterDelete.decryptPaymentDetails(prepaidCard.id, afterDelete.prepareRevealCipher()).number,
+        )
+        assertEquals(
+            "5555444433330003",
+            afterDelete.decryptPaymentDetails(untaggedCard.id, afterDelete.prepareRevealCipher()).number,
+        )
+    }
 }

@@ -3,6 +3,8 @@ package dev.geeb.wallet.ui.wallet
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -22,7 +25,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +59,9 @@ import dev.geeb.wallet.model.CardValidationResult
 import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
 import dev.geeb.wallet.model.NewCardInput
 import dev.geeb.wallet.model.detectCardNetwork
+import dev.geeb.wallet.model.normalizeTagList
+import dev.geeb.wallet.model.normalizeTagName
+import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.model.validateNewCardInput
 import dev.geeb.wallet.ui.components.CardFrontView
 
@@ -65,11 +73,12 @@ private const val MAX_CVV_DIGITS = 4
  * Manual card entry screen with live front preview.
  * Keeps entered sensitive values strictly in ephemeral remember state (never rememberSaveable).
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddCardScreen(
     onSaveCard: (NewCardInput) -> Unit,
     onClose: () -> Unit,
+    existingTags: List<String> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var label by remember { mutableStateOf("") }
@@ -77,17 +86,55 @@ fun AddCardScreen(
     var expiryDigits by remember { mutableStateOf("") }
     var cardholderName by remember { mutableStateOf("") }
     var cvvDigits by remember { mutableStateOf("") }
+    var tagDraft by remember { mutableStateOf("") }
+    var selectedTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var createdTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedNetwork by remember { mutableStateOf(CardNetwork.OTHER) }
     var isNetworkManuallyOverridden by remember { mutableStateOf(false) }
     var networkMenuExpanded by remember { mutableStateOf(false) }
     var validationErrors by remember { mutableStateOf<Set<CardValidationError>>(emptySet()) }
     var saveErrorRes by remember { mutableStateOf<Int?>(null) }
 
+    val availableTagOptions = remember(existingTags, createdTags) {
+        normalizeTagList(existingTags + createdTags)
+    }
+
+    fun toggleTag(tag: String) {
+        val key = tagKey(tag)
+        val alreadySelected = selectedTags.any { tagKey(it) == key }
+        selectedTags = if (alreadySelected) {
+            selectedTags.filterNot { tagKey(it) == key }
+        } else {
+            normalizeTagList(selectedTags + tag, existingTags = availableTagOptions)
+        }
+    }
+
+    fun addDraftTag() {
+        val normalized = normalizeTagName(tagDraft)
+        if (normalized.isEmpty()) {
+            tagDraft = ""
+            return
+        }
+        val key = tagKey(normalized)
+        val canonical = availableTagOptions.firstOrNull { tagKey(it) == key } ?: normalized
+        if (availableTagOptions.none { tagKey(it) == key }) {
+            createdTags = normalizeTagList(createdTags + canonical, existingTags = existingTags)
+        }
+        if (selectedTags.none { tagKey(it) == key }) {
+            selectedTags = normalizeTagList(selectedTags + canonical, existingTags = availableTagOptions)
+        }
+        tagDraft = ""
+    }
+
     val formattedExpiryInput = formatExpiryInput(expiryDigits)
     val suggestedNetwork = detectCardNetwork(numberDigits)
 
     fun submit() {
         saveErrorRes = null
+        val tagsToSave = normalizeTagList(
+            rawTags = if (tagDraft.isNotBlank()) selectedTags + tagDraft else selectedTags,
+            existingTags = availableTagOptions,
+        )
         val result = validateNewCardInput(
             rawLabel = label,
             rawNumber = numberDigits,
@@ -95,6 +142,7 @@ fun AddCardScreen(
             rawCardholderName = cardholderName,
             rawCvv = cvvDigits,
             network = selectedNetwork,
+            rawTags = tagsToSave,
         )
         when (result) {
             is CardValidationResult.Invalid -> {
@@ -110,6 +158,9 @@ fun AddCardScreen(
                     expiryDigits = ""
                     cardholderName = ""
                     cvvDigits = ""
+                    tagDraft = ""
+                    selectedTags = emptyList()
+                    createdTags = emptyList()
                     selectedNetwork = CardNetwork.OTHER
                     isNetworkManuallyOverridden = false
                     networkMenuExpanded = false
@@ -129,6 +180,7 @@ fun AddCardScreen(
         label = label.trim().ifEmpty { stringResource(R.string.add_card_preview_fallback) },
         network = selectedNetwork,
         colorArgb = DEFAULT_CARD_COLOR_ARGB,
+        tags = selectedTags,
     )
 
     Surface(
@@ -369,12 +421,74 @@ fun AddCardScreen(
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Number,
                         autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
+                        imeAction = ImeAction.Next,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_card_cvv"),
                 )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedTextField(
+                            value = tagDraft,
+                            onValueChange = { tagDraft = it },
+                            label = { Text(stringResource(R.string.field_tags)) },
+                            placeholder = { Text(stringResource(R.string.field_tags_placeholder)) },
+                            supportingText = { Text(stringResource(R.string.field_tags_helper)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { addDraftTag() },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("input_card_tag"),
+                        )
+                        OutlinedButton(
+                            onClick = ::addDraftTag,
+                            enabled = tagDraft.isNotBlank(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .testTag("add_tag_button"),
+                        ) {
+                            Text(text = stringResource(R.string.action_add_tag))
+                        }
+                    }
+
+                    if (availableTagOptions.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("tag_chip_row"),
+                        ) {
+                            availableTagOptions.forEach { tag ->
+                                val key = tagKey(tag)
+                                val selected = selectedTags.any { tagKey(it) == key }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { toggleTag(tag) },
+                                    label = { Text(text = tag) },
+                                    modifier = Modifier.testTag("card_tag_chip_$key"),
+                                )
+                            }
+                        }
+                    }
+                }
 
                 saveErrorRes?.let { messageRes ->
                     Surface(

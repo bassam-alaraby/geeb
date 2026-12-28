@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +30,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -76,9 +80,13 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import dev.geeb.wallet.R
+import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.model.collectUniqueTags
+import dev.geeb.wallet.model.filterCardsByTag
+import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.security.CardCopyField
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.security.RevealStatusNotice
@@ -128,10 +136,14 @@ fun WalletScreen(
     onRequestFlipCard: ((CardFront) -> Unit)? = null,
     onCopyField: ((CardCopyField, String) -> Boolean)? = null,
     onRequestDeleteCard: ((CardFront) -> Unit)? = null,
+    onRenameTag: ((oldName: String, newName: String) -> RenameTagResult)? = null,
+    onDeleteTag: ((tagName: String) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
     var isAddingCard by remember { mutableStateOf(false) }
+    var isSettingsOpen by remember { mutableStateOf(false) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
     var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
     var copyFeedback by remember { mutableStateOf<CopyFeedbackState?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -141,7 +153,23 @@ fun WalletScreen(
 
     val revealState = revealController.state
     val displayedCards = if (isDemoMode) demoCards else ownerCards
-    val activeCard = inspection?.let { state -> displayedCards.firstOrNull { it.id == state.cardId } }
+    val availableTags = remember(displayedCards) { collectUniqueTags(displayedCards) }
+    val ownerTags = remember(ownerCards) { collectUniqueTags(ownerCards) }
+    val visibleCards = remember(displayedCards, selectedTag) {
+        filterCardsByTag(displayedCards, selectedTag)
+    }
+    val activeCard = inspection?.let { state -> visibleCards.firstOrNull { it.id == state.cardId } }
+
+    LaunchedEffect(availableTags, selectedTag) {
+        val current = selectedTag ?: return@LaunchedEffect
+        val key = tagKey(current)
+        val match = availableTags.firstOrNull { tagKey(it) == key }
+        if (match == null) {
+            selectedTag = null
+        } else if (match != current) {
+            selectedTag = match
+        }
+    }
 
     fun closeActiveCard() {
         val current = inspection ?: return
@@ -153,9 +181,9 @@ fun WalletScreen(
         )
     }
 
-    LaunchedEffect(inspection?.cardId, displayedCards) {
+    LaunchedEffect(inspection?.cardId, visibleCards) {
         val current = inspection ?: return@LaunchedEffect
-        if (displayedCards.none { it.id == current.cardId }) {
+        if (visibleCards.none { it.id == current.cardId }) {
             revealController.closeCard()
             inspection = null
         }
@@ -230,6 +258,37 @@ fun WalletScreen(
                 isAddingCard = false
             },
             onClose = { isAddingCard = false },
+            existingTags = ownerTags,
+            modifier = modifier,
+        )
+        return
+    }
+
+    val canOpenSettings = !isDemoMode && onRenameTag != null && onDeleteTag != null
+    if (isSettingsOpen && canOpenSettings) {
+        SettingsScreen(
+            ownerCards = ownerCards,
+            onRenameTag = { oldName, newName ->
+                val result = onRenameTag(oldName, newName)
+                if (result is RenameTagResult.Renamed &&
+                    selectedTag != null &&
+                    tagKey(selectedTag!!) == tagKey(result.oldName)
+                ) {
+                    selectedTag = result.newName
+                }
+                result
+            },
+            onDeleteTag = { tagName ->
+                val deleted = onDeleteTag(tagName)
+                if (deleted &&
+                    selectedTag != null &&
+                    tagKey(selectedTag!!) == tagKey(tagName)
+                ) {
+                    selectedTag = null
+                }
+                deleted
+            },
+            onClose = { isSettingsOpen = false },
             modifier = modifier,
         )
         return
@@ -305,7 +364,17 @@ fun WalletScreen(
                     onExitDemo = {
                         revealController.closeCard()
                         inspection = null
+                        selectedTag = null
                         isDemoMode = false
+                    },
+                    onOpenSettings = if (canOpenSettings) {
+                        {
+                            revealController.closeCard()
+                            inspection = null
+                            isSettingsOpen = true
+                        }
+                    } else {
+                        null
                     },
                 )
 
@@ -315,7 +384,10 @@ fun WalletScreen(
                     )
                 } else if (displayedCards.isEmpty()) {
                     EmptyWalletContent(
-                        onPreviewDemo = { isDemoMode = true },
+                        onPreviewDemo = {
+                            selectedTag = null
+                            isDemoMode = true
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 } else {
@@ -326,31 +398,65 @@ fun WalletScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .padding(horizontal = HorizontalScreenPadding)
-                                .padding(bottom = 16.dp),
+                                .padding(bottom = 12.dp),
                         )
                     }
 
-                    CardStack(
-                        cards = displayedCards,
-                        visibility = visibility,
-                        activeCardId = inspection?.cardId,
-                        stackTransitionProgress = progress,
-                        onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
-                        onCardTap = { card ->
-                            if (inspection == null) {
-                                if (!isDemoMode) {
-                                    revealController.openCard(card.id)
-                                }
-                                inspection = CardInspectionState(
-                                    cardId = card.id,
-                                    startSlotRect = slotRectsInRoot[card.id],
-                                )
+                    if (availableTags.isNotEmpty()) {
+                        TagFilterBar(
+                            tags = availableTags,
+                            selectedTag = selectedTag,
+                            onSelectTag = { selectedTag = it },
+                        )
+                    }
+
+                    if (visibleCards.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp)
+                                .testTag("tag_filter_empty_state"),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tag_filter_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            TextButton(
+                                onClick = { selectedTag = null },
+                                modifier = Modifier.testTag("tag_filter_clear_button"),
+                            ) {
+                                Text(text = stringResource(R.string.action_clear_tag_filter))
                             }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
+                        }
+                    } else {
+                        CardStack(
+                            cards = visibleCards,
+                            visibility = visibility,
+                            activeCardId = inspection?.cardId,
+                            stackTransitionProgress = progress,
+                            onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
+                            onCardTap = { card ->
+                                if (inspection == null) {
+                                    if (!isDemoMode) {
+                                        revealController.openCard(card.id)
+                                    }
+                                    inspection = CardInspectionState(
+                                        cardId = card.id,
+                                        startSlotRect = slotRectsInRoot[card.id],
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
                 }
             }
 
@@ -646,6 +752,7 @@ private fun RevealStatusNotice.messageRes(): Int = when (this) {
 private fun WalletTopBar(
     isDemoMode: Boolean,
     onExitDemo: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -694,6 +801,94 @@ private fun WalletTopBar(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+        } else if (onOpenSettings != null) {
+            val settingsLabel = stringResource(R.string.action_settings)
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .testTag("settings_button")
+                    .semantics { contentDescription = settingsLabel },
+            ) {
+                SettingsSlidersIcon(
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clearAndSetSemantics {},
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagFilterBar(
+    tags: List<String>,
+    selectedTag: String?,
+    onSelectTag: (String?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = HorizontalScreenPadding)
+            .padding(bottom = 10.dp)
+            .testTag("tag_filter_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = selectedTag == null,
+            onClick = { onSelectTag(null) },
+            label = { Text(text = stringResource(R.string.tag_filter_all)) },
+            modifier = Modifier.testTag("tag_filter_all"),
+        )
+        tags.forEach { tag ->
+            val key = tagKey(tag)
+            val isSelected = selectedTag != null && tagKey(selectedTag) == key
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelectTag(if (isSelected) null else tag) },
+                label = { Text(text = tag) },
+                modifier = Modifier.testTag("tag_filter_$key"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSlidersIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.9.dp.toPx()
+        val left = size.width * 0.14f
+        val right = size.width * 0.86f
+        val knobRadius = 2.6.dp.toPx()
+        val rows = listOf(0.24f to 0.36f, 0.50f to 0.66f, 0.76f to 0.42f)
+        rows.forEach { (yFraction, knobFraction) ->
+            val y = size.height * yFraction
+            val knobX = size.width * knobFraction
+            drawLine(
+                color = color,
+                start = Offset(left, y),
+                end = Offset((knobX - knobRadius - 1.dp.toPx()).coerceAtLeast(left), y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = color,
+                start = Offset((knobX + knobRadius + 1.dp.toPx()).coerceAtMost(right), y),
+                end = Offset(right, y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = color,
+                radius = knobRadius,
+                center = Offset(knobX, y),
+                style = Stroke(width = stroke),
+            )
         }
     }
 }

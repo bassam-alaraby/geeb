@@ -1,0 +1,288 @@
+package dev.geeb.wallet
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.geeb.wallet.data.RenameTagResult
+import dev.geeb.wallet.data.WalletRepository
+import dev.geeb.wallet.demo.DemoCards
+import dev.geeb.wallet.model.CardFront
+import dev.geeb.wallet.model.CardNetwork
+import dev.geeb.wallet.security.RevealSessionController
+import dev.geeb.wallet.ui.theme.GeebTheme
+import dev.geeb.wallet.ui.wallet.WalletScreen
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class WalletTagsTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun createReuseFilterRenameDeleteAndPersistSharedAndDistinctTagsAcrossColdStart() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storageDir = File(context.cacheDir, "wallet-tags-ui-${UUID.randomUUID()}")
+        val frontCipher = InMemoryFrontCipher()
+        val delegateProtector = InMemoryPaymentKeyProtector()
+        var paymentDecryptAccessCount = 0
+        val paymentProtector = object : dev.geeb.wallet.data.PaymentKeyProtector by delegateProtector {
+            override fun prepareDecryptCipher(): javax.crypto.Cipher {
+                paymentDecryptAccessCount += 1
+                return delegateProtector.prepareDecryptCipher()
+            }
+
+            override fun unwrapDek(wrappedDek: ByteArray, unlockedCipher: javax.crypto.Cipher): ByteArray {
+                paymentDecryptAccessCount += 1
+                return delegateProtector.unwrapDek(wrappedDek, unlockedCipher)
+            }
+        }
+        var activeRepo = WalletRepository(storageDir, frontCipher, paymentProtector)
+        var cards by mutableStateOf<List<CardFront>>(emptyList())
+        val controller = RevealSessionController()
+
+        val forbiddenDigits = arrayOf("4000", "9010", "5078", "9020", "5555", "9030", "08/29", "09/29", "10/29")
+
+        try {
+            composeRule.setContent {
+                GeebTheme {
+                    WalletScreen(
+                        ownerCards = cards,
+                        demoCards = DemoCards.entries,
+                        revealController = controller,
+                        onAddCard = { input ->
+                            activeRepo.saveCard(input)
+                            cards = activeRepo.loadFronts()
+                        },
+                        onRenameTag = { oldName, newName ->
+                            val result = activeRepo.renameTag(oldName, newName)
+                            if (result is RenameTagResult.Renamed) {
+                                cards = result.updatedFronts
+                            }
+                            result
+                        },
+                        onDeleteTag = { tagName ->
+                            val deleted = activeRepo.deleteTag(tagName)
+                            if (deleted) {
+                                cards = activeRepo.loadFronts()
+                            }
+                            deleted
+                        },
+                        onRequestFlipCard = { /* Front browsing and tag management only. */ },
+                    )
+                }
+            }
+
+            // 1. Add first fictitious card with new tags: Debit (shared) and Travel (distinct).
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Blue Travel")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789010")
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("0829")
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextInput("Debit")
+            composeRule.onNodeWithTag("add_tag_button").performScrollTo().performClick()
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextInput("Travel")
+            composeRule.onNodeWithTag("add_tag_button").performScrollTo().performClick()
+            assertPreviewContains("Debit", "Travel")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
+
+            // 2. Add second fictitious card reusing Debit chip and creating Prepaid.
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Green Prepaid")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("5078030000009020")
+            composeRule.onNodeWithTag("input_card_network").performScrollTo().performClick()
+            composeRule.onNodeWithTag("card_network_option_${CardNetwork.MEEZA.name}").performScrollTo().performClick()
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("0929")
+            composeRule.onNodeWithTag("card_tag_chip_debit").performScrollTo().performClick()
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextInput("Prepaid")
+            composeRule.onNodeWithTag("add_tag_button").performScrollTo().performClick()
+            assertPreviewContains("Debit", "Prepaid")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
+
+            // 3. Add a third card with zero tags to ensure tags are optional.
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Plain Card")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("5555444433339030")
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("1029")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
+
+            val initial = activeRepo.loadFronts()
+            assertEquals(3, initial.size)
+            val travelId = initial[0].id
+            val prepaidId = initial[1].id
+            val untaggedId = initial[2].id
+            assertEquals(listOf("Debit", "Travel"), initial[0].tags)
+            assertEquals(listOf("Debit", "Prepaid"), initial[1].tags)
+            assertEquals(emptyList<String>(), initial[2].tags)
+
+            // Tags display on card fronts by default without exposing payment digits.
+            assertCardDescriptionContains(travelId, "Debit", "Travel")
+            assertCardDescriptionContains(prepaidId, "Debit", "Prepaid")
+            assertCardDescriptionExcludes(untaggedId, "Debit", "Travel", "Prepaid")
+            composeRule.assertNoPaymentLeak(*forbiddenDigits)
+
+            // 4. Filter by shared and distinct tags, then clear back to full wallet.
+            composeRule.onNodeWithTag("tag_filter_debit").performClick()
+            composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("card_front_$untaggedId").assertCountEquals(0)
+
+            composeRule.onNodeWithTag("tag_filter_travel").performClick()
+            composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("card_front_$prepaidId").assertCountEquals(0)
+            composeRule.onAllNodesWithTag("card_front_$untaggedId").assertCountEquals(0)
+
+            // Inspect filtered card front to verify tags show on centered front too.
+            composeRule.onNodeWithTag("card_front_$travelId").performTouchInput {
+                click(percentOffset(0.5f, 0.5f))
+            }
+            val centeredText = collectSemanticsStrings(
+                composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed().fetchSemanticsNode(),
+            ).joinToString(" ")
+            assertTrue("Centered front should include Debit: $centeredText", centeredText.contains("Debit"))
+            assertTrue("Centered front should include Travel: $centeredText", centeredText.contains("Travel"))
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+
+            // Clear filter via All chip to return to the full wallet.
+            composeRule.onNodeWithTag("tag_filter_all").performClick()
+            composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$untaggedId").assertIsDisplayed()
+
+            // Keep Travel selected, open Settings, rename Debit -> Checking (after checking validation).
+            composeRule.onNodeWithTag("settings_button").performClick()
+            composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+
+            // Duplicate rename error keeps dialog open and leaves tags unchanged.
+            composeRule.onNodeWithTag("rename_tag_debit").performClick()
+            composeRule.onNodeWithTag("rename_tag_input").performTextClearance()
+            composeRule.onNodeWithTag("rename_tag_input").performTextInput("travel")
+            composeRule.onNodeWithTag("rename_tag_confirm").performClick()
+            composeRule.onNodeWithText("A tag with that name already exists.").assertIsDisplayed()
+
+            // Valid rename updates both linked cards.
+            composeRule.onNodeWithTag("rename_tag_input").performTextClearance()
+            composeRule.onNodeWithTag("rename_tag_input").performTextInput("Checking")
+            composeRule.onNodeWithTag("rename_tag_confirm").performClick()
+            composeRule.onAllNodesWithTag("rename_tag_dialog").assertCountEquals(0)
+            composeRule.onNodeWithTag("settings_tag_row_checking").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("settings_tag_row_debit").assertCountEquals(0)
+
+            // Return to wallet and verify renamed tag appears on fronts and filter bar.
+            composeRule.onNodeWithTag("settings_back").performClick()
+            composeRule.onNodeWithTag("tag_filter_checking").performClick()
+            composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("card_front_$untaggedId").assertCountEquals(0)
+            assertCardDescriptionContains(travelId, "Checking", "Travel")
+            assertCardDescriptionContains(prepaidId, "Checking", "Prepaid")
+
+            // Cold restart after rename.
+            activeRepo = WalletRepository(storageDir, frontCipher, paymentProtector)
+            val afterRenameReload = activeRepo.loadFronts()
+            assertEquals(listOf("Checking", "Travel"), afterRenameReload[0].tags)
+            assertEquals(listOf("Checking", "Prepaid"), afterRenameReload[1].tags)
+            assertEquals(emptyList<String>(), afterRenameReload[2].tags)
+            composeRule.runOnIdle { cards = afterRenameReload }
+            composeRule.waitForIdle()
+
+            // Delete Checking in Settings: cancel first, then confirm.
+            composeRule.onNodeWithTag("settings_button").performClick()
+            composeRule.onNodeWithTag("delete_tag_checking").performClick()
+            composeRule.onNode(isDialog()).assertIsDisplayed()
+            composeRule.onNodeWithTag("delete_tag_cancel").performClick()
+            composeRule.onNodeWithTag("settings_tag_row_checking").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("delete_tag_checking").performClick()
+            composeRule.onNodeWithTag("delete_tag_confirm").performClick()
+            composeRule.onAllNodesWithTag("settings_tag_row_checking").assertCountEquals(0)
+            composeRule.onNodeWithTag("settings_tag_row_travel").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_tag_row_prepaid").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_back").performClick()
+
+            // Active filter on deleted tag clears automatically; all 3 cards and other tags stay intact.
+            composeRule.onAllNodesWithTag("tag_filter_checking").assertCountEquals(0)
+            composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$untaggedId").assertIsDisplayed()
+            assertCardDescriptionContains(travelId, "Travel")
+            assertCardDescriptionExcludes(travelId, "Checking", "Debit")
+            assertCardDescriptionContains(prepaidId, "Prepaid")
+            assertCardDescriptionExcludes(prepaidId, "Checking", "Debit")
+
+            // Simulate final cold restart after deletion.
+            activeRepo = WalletRepository(storageDir, frontCipher, paymentProtector)
+            val afterDeleteReload = activeRepo.loadFronts()
+            assertEquals(3, afterDeleteReload.size)
+            assertEquals(listOf("Travel"), afterDeleteReload[0].tags)
+            assertEquals(listOf("Prepaid"), afterDeleteReload[1].tags)
+            assertEquals(emptyList<String>(), afterDeleteReload[2].tags)
+            assertEquals(0, paymentDecryptAccessCount)
+            composeRule.assertNoPaymentLeak(*forbiddenDigits)
+        } finally {
+            storageDir.deleteRecursively()
+        }
+    }
+
+    private fun assertPreviewContains(vararg expectedTags: String) {
+        val description = composeRule.onNodeWithTag("add_card_preview")
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(" ")
+            .orEmpty()
+        expectedTags.forEach { tag ->
+            assertTrue("Expected preview to contain tag '$tag', got '$description'", description.contains(tag))
+        }
+    }
+
+    private fun assertCardDescriptionContains(cardId: String, vararg expectedTags: String) {
+        val description = composeRule.onNodeWithTag("card_front_$cardId")
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(" ")
+            .orEmpty()
+        expectedTags.forEach { tag ->
+            assertTrue("Expected card $cardId description to contain '$tag', got '$description'", description.contains(tag))
+        }
+    }
+
+    private fun assertCardDescriptionExcludes(cardId: String, vararg forbiddenTags: String) {
+        val description = composeRule.onNodeWithTag("card_front_$cardId")
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(" ")
+            .orEmpty()
+        forbiddenTags.forEach { tag ->
+            assertFalse("Expected card $cardId description to exclude '$tag', got '$description'", description.contains(tag))
+        }
+    }
+}

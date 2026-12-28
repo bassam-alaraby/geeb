@@ -4,6 +4,10 @@ import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.model.CardPaymentDetails
 import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.model.collectUniqueTags
+import dev.geeb.wallet.model.normalizeTagList
+import dev.geeb.wallet.model.normalizeTagName
+import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.security.EncryptedPaymentEnvelope
 import dev.geeb.wallet.security.PAYMENT_ENVELOPE_VERSION
 import dev.geeb.wallet.security.PaymentEnvelopeCipher
@@ -66,6 +70,18 @@ sealed class WalletStorageException(message: String, cause: Throwable? = null) :
         WalletStorageException("Stored wallet data could not be read.", cause)
 }
 
+sealed interface RenameTagResult {
+    data class Renamed(
+        val oldName: String,
+        val newName: String,
+        val updatedFronts: List<CardFront>,
+    ) : RenameTagResult
+
+    data object InvalidName : RenameTagResult
+    data object DuplicateName : RenameTagResult
+    data object NotFound : RenameTagResult
+}
+
 /**
  * Stores non-sensitive card fronts and encrypted payment envelopes in separate files.
  * Loading or rendering fronts never opens the payment file or touches the auth-bound payment key.
@@ -106,6 +122,10 @@ class WalletRepository(
 
         val existingFronts = loadFronts()
         val existingPayments = loadPaymentEnvelopes()
+        val normalizedTags = normalizeTagList(
+            rawTags = input.tags,
+            existingTags = collectUniqueTags(existingFronts),
+        )
 
         val cardId = UUID.randomUUID().toString()
         val front = CardFront(
@@ -113,6 +133,7 @@ class WalletRepository(
             label = input.label,
             network = input.network,
             colorArgb = input.colorArgb,
+            tags = normalizedTags,
         )
 
         val paymentPlaintext = encodePaymentRecord(
@@ -156,6 +177,91 @@ class WalletRepository(
         return true
     }
 
+    /**
+     * Renames a shared tag across every card front without touching payment envelopes or the
+     * authentication-bound payment key.
+     */
+    fun renameTag(oldName: String, newName: String): RenameTagResult = synchronized(lock) {
+        val oldKey = tagKey(oldName)
+        val normalizedNew = normalizeTagName(newName)
+        val newKey = tagKey(normalizedNew)
+        if (normalizedNew.isEmpty()) return RenameTagResult.InvalidName
+        if (oldKey.isEmpty()) return RenameTagResult.NotFound
+
+        val existingFronts = loadFronts()
+        val existingTags = collectUniqueTags(existingFronts)
+        val canonicalOld = existingTags.firstOrNull { tagKey(it) == oldKey }
+            ?: return RenameTagResult.NotFound
+
+        val collidesWithOther = newKey != oldKey && existingTags.any { tagKey(it) == newKey }
+        if (collidesWithOther) return RenameTagResult.DuplicateName
+
+        var changed = false
+        val updatedFronts = existingFronts.map { front ->
+            val replaced = normalizeTagList(
+                rawTags = front.tags.map { tag ->
+                    if (tagKey(tag) == oldKey) {
+                        if (tag != normalizedNew) changed = true
+                        normalizedNew
+                    } else {
+                        tag
+                    }
+                },
+            )
+            if (replaced != front.tags) {
+                changed = true
+                front.copy(tags = replaced)
+            } else {
+                front
+            }
+        }
+
+        if (changed) {
+            writeFrontsAtomically(updatedFronts)
+        }
+        return RenameTagResult.Renamed(
+            oldName = canonicalOld,
+            newName = normalizedNew,
+            updatedFronts = updatedFronts,
+        )
+    }
+
+    /**
+     * Removes a tag's associations from every card front while keeping all cards, other tags,
+     * and encrypted payment envelopes intact.
+     */
+    fun deleteTag(tagName: String): Boolean = synchronized(lock) {
+        val targetKey = tagKey(tagName)
+        if (targetKey.isEmpty()) return false
+
+        val existingFronts = loadFronts()
+        var changed = false
+        val updatedFronts = existingFronts.map { front ->
+            val filtered = front.tags.filterNot { tagKey(it) == targetKey }
+            if (filtered.size != front.tags.size) {
+                changed = true
+                front.copy(tags = filtered)
+            } else {
+                front
+            }
+        }
+
+        if (!changed) return false
+        writeFrontsAtomically(updatedFronts)
+        return true
+    }
+
+    private fun writeFrontsAtomically(updatedFronts: List<CardFront>) {
+        ensureStorageDir()
+        val frontsPlaintext = encodeFronts(updatedFronts)
+        val frontsBlob = try {
+            frontCipher.encrypt(frontsPlaintext)
+        } finally {
+            frontsPlaintext.fill(0)
+        }
+        writeFileAtomically(frontsFile, encodeEncryptedBlob(frontsBlob))
+    }
+
     private fun commitWithRollback(
         updatedFronts: List<CardFront>,
         updatedPayments: Map<String, EncryptedPaymentEnvelope>,
@@ -166,13 +272,7 @@ class WalletRepository(
         ensureStorageDir()
         writeFileAtomically(paymentsFile, encodePaymentEnvelopes(updatedPayments))
         try {
-            val frontsPlaintext = encodeFronts(updatedFronts)
-            val frontsBlob = try {
-                frontCipher.encrypt(frontsPlaintext)
-            } finally {
-                frontsPlaintext.fill(0)
-            }
-            writeFileAtomically(frontsFile, encodeEncryptedBlob(frontsBlob))
+            writeFrontsAtomically(updatedFronts)
         } catch (e: Throwable) {
             // Roll back payment envelopes so fronts and payments never diverge.
             if (hadPaymentsFile && previousPaymentFileBytes != null) {

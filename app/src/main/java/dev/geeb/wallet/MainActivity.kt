@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.demo.DemoCards
@@ -88,6 +89,20 @@ class MainActivity : FragmentActivity() {
                     onRequestFlipCard = ::requestFlipCard,
                     onCopyField = { field, value -> clipboardController.copy(field, value) },
                     onRequestDeleteCard = ::requestDeleteCard,
+                    onRenameTag = { oldName, newName ->
+                        val result = repository.renameTag(oldName, newName)
+                        if (result is RenameTagResult.Renamed) {
+                            ownerCards = result.updatedFronts
+                        }
+                        result
+                    },
+                    onDeleteTag = { tagName ->
+                        val deleted = repository.deleteTag(tagName)
+                        if (deleted) {
+                            ownerCards = repository.loadFronts()
+                        }
+                        deleted
+                    },
                 )
             }
         }

@@ -1,0 +1,82 @@
+package dev.geeb.wallet
+
+import dev.geeb.wallet.model.CardFront
+import dev.geeb.wallet.model.CardNetwork
+import dev.geeb.wallet.model.CardValidationResult
+import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
+import dev.geeb.wallet.model.collectUniqueTags
+import dev.geeb.wallet.model.filterCardsByTag
+import dev.geeb.wallet.model.normalizeTagList
+import dev.geeb.wallet.model.normalizeTagName
+import dev.geeb.wallet.model.validateNewCardInput
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CardTagsTest {
+
+    @Test
+    fun normalizesWhitespaceAndReusesExistingCanonicalCasing() {
+        assertEquals("Debit", normalizeTagName("  Debit  "))
+        assertEquals("Online Shopping", normalizeTagName("  Online   Shopping\t"))
+        assertEquals("", normalizeTagName("   \t  "))
+
+        val normalized = normalizeTagList(
+            rawTags = listOf("  debit ", "PREPAID", "Debit", "  ", "travel   card", "TRAVEL CARD"),
+            existingTags = listOf("Debit", "Travel Card"),
+        )
+        assertEquals(listOf("Debit", "PREPAID", "Travel Card"), normalized)
+    }
+
+    @Test
+    fun collectsUniqueTagsSortedIgnoringCaseAndFiltersCardsByTag() {
+        val travelDebit = CardFront(
+            id = "c1",
+            label = "Blue Travel",
+            network = CardNetwork.VISA,
+            colorArgb = DEFAULT_CARD_COLOR_ARGB,
+            tags = listOf("Travel", "Debit"),
+        )
+        val everydayPrepaid = CardFront(
+            id = "c2",
+            label = "Green Prepaid",
+            network = CardNetwork.MEEZA,
+            colorArgb = DEFAULT_CARD_COLOR_ARGB,
+            tags = listOf("prepaid", "Debit"),
+        )
+        val untagged = CardFront(
+            id = "c3",
+            label = "Plain Card",
+            network = CardNetwork.OTHER,
+            colorArgb = DEFAULT_CARD_COLOR_ARGB,
+            tags = emptyList(),
+        )
+        val wallet = listOf(travelDebit, everydayPrepaid, untagged)
+
+        assertEquals(listOf("Debit", "prepaid", "Travel"), collectUniqueTags(wallet))
+        assertEquals(wallet, filterCardsByTag(wallet, null))
+        assertEquals(wallet, filterCardsByTag(wallet, "   "))
+        assertEquals(listOf(travelDebit, everydayPrepaid), filterCardsByTag(wallet, "debit"))
+        assertEquals(listOf(travelDebit), filterCardsByTag(wallet, "Travel"))
+        assertEquals(listOf(everydayPrepaid), filterCardsByTag(wallet, "Prepaid"))
+        assertTrue(filterCardsByTag(wallet, "Missing").isEmpty())
+    }
+
+    @Test
+    fun validateNewCardInputAllowsZeroOrMultipleNormalizedTags() {
+        val zeroTags = validateNewCardInput(
+            rawLabel = "Plain",
+            rawNumber = "4000123456789010",
+            rawExpiry = "08/29",
+        ) as CardValidationResult.Valid
+        assertEquals(emptyList<String>(), zeroTags.input.tags)
+
+        val multipleTags = validateNewCardInput(
+            rawLabel = "Everyday",
+            rawNumber = "4000123456789010",
+            rawExpiry = "08/29",
+            rawTags = listOf("  Debit ", "Travel", "debit", " "),
+        ) as CardValidationResult.Valid
+        assertEquals(listOf("Debit", "Travel"), multipleTags.input.tags)
+    }
+}

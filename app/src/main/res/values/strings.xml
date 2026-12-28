@@ -90,4 +90,35 @@
     <string name="copy_confirmed_cardholder">Cardholder name copied</string>
     <string name="copy_confirmed_cvv">CVV copied</string>
     <string name="copy_failed">Could not copy to clipboard.</string>
+
+    <!-- Tags and Settings (#10) -->
+    <string name="field_tags">Tags (optional)</string>
+    <string name="field_tags_placeholder">Debit, Prepaid, Travel</string>
+    <string name="field_tags_helper">Use tags for card type or purpose. Keep sensitive details out of tags.</string>
+    <string name="action_add_tag">Add</string>
+    <string name="tag_filter_all">All</string>
+    <string name="tag_filter_empty">No cards have this tag.</string>
+    <string name="action_clear_tag_filter">Show all cards</string>
+    <string name="action_settings">Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="action_back">Back</string>
+    <string name="settings_tags_title">Tags</string>
+    <string name="settings_tags_description">Rename a tag to update every linked card. Deleting a tag removes only its associations and keeps all cards intact.</string>
+    <string name="settings_tags_empty">No tags yet. Create tags while adding a card.</string>
+    <plurals name="settings_tag_card_count">
+        <item quantity="one">%1$d card</item>
+        <item quantity="other">%1$d cards</item>
+    </plurals>
+    <string name="action_rename">Rename</string>
+    <string name="rename_tag_dialog_title">Rename tag</string>
+    <string name="rename_tag_field_label">Tag name</string>
+    <string name="error_tag_name_required">Enter a tag name.</string>
+    <string name="error_tag_name_duplicate">A tag with that name already exists.</string>
+    <string name="error_tag_missing">This tag is no longer available.</string>
+    <string name="error_tag_save_failed">Could not update tags right now.</string>
+    <string name="delete_tag_dialog_title">Delete “%1$s”?</string>
+    <plurals name="delete_tag_dialog_body">
+        <item quantity="one">This removes “%1$s” from %2$d card. Your card and other tags will stay intact.</item>
+        <item quantity="other">This removes “%1$s” from %2$d cards. Your cards and other tags will stay intact.</item>
+    </plurals>
 </resources>
