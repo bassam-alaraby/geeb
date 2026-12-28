@@ -21,7 +21,8 @@ private const val FRONTS_FILE_NAME = "wallet_fronts.enc"
 private const val PAYMENTS_FILE_NAME = "wallet_payments.enc"
 private const val FRONTS_FORMAT_VERSION = 1
 private const val PAYMENTS_FORMAT_VERSION = 1
-private const val PAYMENT_RECORD_VERSION = 1
+private const val PAYMENT_RECORD_VERSION_V1 = 1
+private const val PAYMENT_RECORD_VERSION = 2
 
 data class EncryptedBlob(
     val iv: ByteArray,
@@ -120,6 +121,8 @@ class WalletRepository(
             number = input.number,
             expiryMonth = input.expiryMonth,
             expiryYear = input.expiryYear,
+            cardholderName = input.cardholderName,
+            cvv = input.cvv,
         )
         val envelope = try {
             PaymentEnvelopeCipher.encrypt(
@@ -294,12 +297,22 @@ class WalletRepository(
         number: String,
         expiryMonth: Int,
         expiryYear: Int,
+        cardholderName: String?,
+        cvv: String?,
     ): ByteArray = ByteArrayOutputStream().use { baos ->
         DataOutputStream(baos).use { out ->
             out.writeInt(PAYMENT_RECORD_VERSION)
             out.writeUTF(number)
             out.writeInt(expiryMonth)
             out.writeInt(expiryYear)
+            out.writeBoolean(cardholderName != null)
+            if (cardholderName != null) {
+                out.writeUTF(cardholderName)
+            }
+            out.writeBoolean(cvv != null)
+            if (cvv != null) {
+                out.writeUTF(cvv)
+            }
         }
         baos.toByteArray()
     }
@@ -307,15 +320,29 @@ class WalletRepository(
     private fun decodePaymentRecord(cardId: String, raw: ByteArray): CardPaymentDetails =
         DataInputStream(ByteArrayInputStream(raw)).use { input ->
             val version = input.readInt()
-            require(version == PAYMENT_RECORD_VERSION) { "Unsupported payment record version: $version" }
+            require(version == PAYMENT_RECORD_VERSION_V1 || version == PAYMENT_RECORD_VERSION) {
+                "Unsupported payment record version: $version"
+            }
             val number = input.readUTF()
             val expiryMonth = input.readInt()
             val expiryYear = input.readInt()
+            val cardholderName = if (version >= PAYMENT_RECORD_VERSION && input.readBoolean()) {
+                input.readUTF()
+            } else {
+                null
+            }
+            val cvv = if (version >= PAYMENT_RECORD_VERSION && input.readBoolean()) {
+                input.readUTF()
+            } else {
+                null
+            }
             CardPaymentDetails(
                 cardId = cardId,
                 number = number,
                 expiryMonth = expiryMonth,
                 expiryYear = expiryYear,
+                cardholderName = cardholderName,
+                cvv = cvv,
             )
         }
 

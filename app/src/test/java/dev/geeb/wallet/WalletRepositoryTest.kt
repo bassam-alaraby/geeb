@@ -7,13 +7,17 @@ import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.security.PaymentEnvelopeCipher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.security.KeyPairGenerator
 import java.security.SecureRandom
 import java.security.spec.MGF1ParameterSpec
@@ -233,5 +237,157 @@ class WalletRepositoryTest {
             "Payment envelope file must not linger when front write fails on an empty wallet",
             paymentFile.exists(),
         )
+    }
+
+    @Test
+    fun persistsAllFourOptionalFieldCombinationsEncryptedInPaymentEnvelopeOnly() {
+        val dir = tempFolder.newFolder("wallet-optional-fields")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val neither = repo.saveCard(
+            NewCardInput(
+                label = "Plain Card",
+                number = "4000123456789001",
+                expiryMonth = 1,
+                expiryYear = 29,
+                cardholderName = null,
+                cvv = null,
+            ),
+        )
+        val nameOnly = repo.saveCard(
+            NewCardInput(
+                label = "Travel Nickname",
+                number = "4000123456789002",
+                expiryMonth = 2,
+                expiryYear = 29,
+                cardholderName = "Amira Hassan",
+                cvv = null,
+            ),
+        )
+        val cvvOnly = repo.saveCard(
+            NewCardInput(
+                label = "Daily Nickname",
+                number = "4000123456789003",
+                expiryMonth = 3,
+                expiryYear = 29,
+                cardholderName = null,
+                cvv = "007",
+            ),
+        )
+        val both = repo.saveCard(
+            NewCardInput(
+                label = "Reserve Nickname",
+                number = "4000123456789004",
+                expiryMonth = 4,
+                expiryYear = 30,
+                cardholderName = "Karim Nabil",
+                cvv = "0123",
+            ),
+        )
+
+        val allDiskBytes = dir.listFiles().orEmpty()
+            .joinToString(separator = "\n") { it.readBytes().toString(Charsets.ISO_8859_1) }
+        listOf("Amira Hassan", "Karim Nabil", "007", "0123").forEach { secret ->
+            assertFalse("Sensitive value '$secret' leaked as plaintext on disk", allDiskBytes.contains(secret))
+        }
+
+        // Cold restart: fronts never expose cardholderName or cvv and never touch the payment key.
+        val restarted = WalletRepository(dir, frontCipher, paymentProtector)
+        val loadedFronts = restarted.loadFronts()
+        assertEquals(listOf(neither, nameOnly, cvvOnly, both), loadedFronts)
+        assertTrue(loadedFronts.all { it.cardholderName == null })
+        assertEquals(0, paymentProtector.paymentAccessCount)
+
+        val frontFile = dir.resolve("wallet_fronts.enc").readBytes()
+        val frontBlobInput = java.io.DataInputStream(java.io.ByteArrayInputStream(frontFile))
+        frontBlobInput.readInt() // format version
+        val ivLen = frontBlobInput.readInt()
+        val iv = ByteArray(ivLen).also { frontBlobInput.readFully(it) }
+        val ctLen = frontBlobInput.readInt()
+        val ct = ByteArray(ctLen).also { frontBlobInput.readFully(it) }
+        val decryptedFrontsText = frontCipher.decrypt(EncryptedBlob(iv, ct)).toString(Charsets.UTF_8)
+        listOf("Amira Hassan", "Karim Nabil", "007", "0123").forEach { secret ->
+            assertFalse(
+                "Sensitive value '$secret' must not be stored in wallet_fronts.enc",
+                decryptedFrontsText.contains(secret),
+            )
+        }
+
+        val neitherDetails = restarted.decryptPaymentDetails(neither.id, restarted.prepareRevealCipher())
+        assertNull(neitherDetails.cardholderName)
+        assertNull(neitherDetails.cvv)
+
+        val nameOnlyDetails = restarted.decryptPaymentDetails(nameOnly.id, restarted.prepareRevealCipher())
+        assertEquals("Amira Hassan", nameOnlyDetails.cardholderName)
+        assertNull(nameOnlyDetails.cvv)
+
+        val cvvOnlyDetails = restarted.decryptPaymentDetails(cvvOnly.id, restarted.prepareRevealCipher())
+        assertNull(cvvOnlyDetails.cardholderName)
+        assertEquals("007", cvvOnlyDetails.cvv)
+
+        val bothDetails = restarted.decryptPaymentDetails(both.id, restarted.prepareRevealCipher())
+        assertEquals("Karim Nabil", bothDetails.cardholderName)
+        assertEquals("0123", bothDetails.cvv)
+    }
+
+    @Test
+    fun decodesLegacyV1PaymentRecordsWithNullOptionalFields() {
+        val dir = tempFolder.newFolder("wallet-v1-compat")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val saved = repo.saveCard(
+            NewCardInput(
+                label = "Legacy Card",
+                number = "4000123456789010",
+                expiryMonth = 8,
+                expiryYear = 29,
+                cardholderName = "Should Be Replaced",
+                cvv = "999",
+            ),
+        )
+
+        // Overwrite wallet_payments.enc with a v1 payment record (no optional name or CVV).
+        val v1Plaintext = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1) // legacy v1 payment record version
+                out.writeUTF("4000123456789010")
+                out.writeInt(8)
+                out.writeInt(29)
+            }
+            baos.toByteArray()
+        }
+        val v1Envelope = PaymentEnvelopeCipher.encrypt(
+            cardId = saved.id,
+            plaintext = v1Plaintext,
+            wrapDek = paymentProtector::wrapDek,
+        )
+        val v1FileBytes = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1) // PAYMENTS_FORMAT_VERSION
+                out.writeInt(1) // count
+                out.writeUTF(saved.id)
+                out.writeInt(v1Envelope.version)
+                out.writeInt(v1Envelope.wrappedDek.size)
+                out.write(v1Envelope.wrappedDek)
+                out.writeInt(v1Envelope.iv.size)
+                out.write(v1Envelope.iv)
+                out.writeInt(v1Envelope.ciphertext.size)
+                out.write(v1Envelope.ciphertext)
+            }
+            baos.toByteArray()
+        }
+        dir.resolve("wallet_payments.enc").writeBytes(v1FileBytes)
+
+        val restarted = WalletRepository(dir, frontCipher, paymentProtector)
+        val details = restarted.decryptPaymentDetails(saved.id, restarted.prepareRevealCipher())
+        assertEquals("4000123456789010", details.number)
+        assertEquals(8, details.expiryMonth)
+        assertEquals(29, details.expiryYear)
+        assertNull(details.cardholderName)
+        assertNull(details.cvv)
     }
 }
