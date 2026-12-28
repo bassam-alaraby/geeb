@@ -390,4 +390,31 @@ class WalletRepositoryTest {
         assertNull(details.cardholderName)
         assertNull(details.cvv)
     }
+
+    @Test
+    fun persistsAllCardNetworksAndManualOverridesAcrossColdStart() {
+        val dir = tempFolder.newFolder("wallet-networks")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val savedNetworks = CardNetwork.entries.mapIndexed { index, network ->
+            repo.saveCard(
+                NewCardInput(
+                    label = "Card ${network.displayName}",
+                    // Use a Visa prefix for every card to verify manual overrides are preserved verbatim.
+                    number = "40001234567890%02d".format(index),
+                    expiryMonth = 8,
+                    expiryYear = 29,
+                    network = network,
+                ),
+            )
+        }
+
+        val restarted = WalletRepository(dir, frontCipher, paymentProtector)
+        val loadedFronts = restarted.loadFronts()
+        assertEquals(savedNetworks, loadedFronts)
+        assertEquals(CardNetwork.entries, loadedFronts.map { it.network })
+        assertEquals(0, paymentProtector.paymentAccessCount)
+    }
 }

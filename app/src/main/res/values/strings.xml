@@ -62,4 +62,11 @@
     <string name="card_back_cardholder_label">Cardholder name</string>
     <string name="card_back_accessibility_cardholder">Cardholder name %1$s.</string>
     <string name="card_back_accessibility_cvv">CVV %1$s.</string>
+
+    <!-- Card network (#9) -->
+    <string name="field_card_network">Card network</string>
+    <string name="field_card_network_suggested">Suggested offline from card number</string>
+    <string name="field_card_network_manual">Selected manually</string>
+    <string name="field_card_network_helper">Optional. Choose manually if not detected.</string>
+    <string name="card_network_mark_amex">AMEX</string>
 </resources>
