@@ -137,9 +137,7 @@ fun SettingsScreen(
                         },
                     )
                     Spacer(Modifier.height(8.dp))
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                    )
+                    SettingsDivider()
                     Spacer(Modifier.height(4.dp))
                 }
 
@@ -245,10 +243,7 @@ fun SettingsScreen(
                                     }
                                 }
                                 if (index < tags.lastIndex) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                    )
+                                    SettingsDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                 }
                             }
                         }
@@ -256,6 +251,9 @@ fun SettingsScreen(
                 }
 
                 if (onThemeModeChange != null) {
+                    Spacer(Modifier.height(8.dp))
+                    SettingsDivider()
+                    Spacer(Modifier.height(4.dp))
                     ThemeSettingsSection(
                         selectedMode = themeMode,
                         onSelectMode = onThemeModeChange,
@@ -424,7 +422,7 @@ private fun CardVisibilitySection(
                     testTag = "visibility_toggle_card_label",
                     onCheckedChange = { checked -> onToggle(visibility.copy(showCardLabel = checked)) },
                 )
-                VisibilityRowDivider()
+                SettingsDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 VisibilityToggleRow(
                     label = stringResource(R.string.visibility_field_network_logo),
                     checked = visibility.showNetworkLogo,
@@ -432,7 +430,7 @@ private fun CardVisibilitySection(
                     testTag = "visibility_toggle_network_logo",
                     onCheckedChange = { checked -> onToggle(visibility.copy(showNetworkLogo = checked)) },
                 )
-                VisibilityRowDivider()
+                SettingsDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 VisibilityToggleRow(
                     label = stringResource(R.string.visibility_field_chip),
                     checked = visibility.showChip,
@@ -440,7 +438,7 @@ private fun CardVisibilitySection(
                     testTag = "visibility_toggle_chip",
                     onCheckedChange = { checked -> onToggle(visibility.copy(showChip = checked)) },
                 )
-                VisibilityRowDivider()
+                SettingsDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 VisibilityToggleRow(
                     label = stringResource(R.string.visibility_field_tags),
                     checked = visibility.showTags,
@@ -448,7 +446,7 @@ private fun CardVisibilitySection(
                     testTag = "visibility_toggle_tags",
                     onCheckedChange = { checked -> onToggle(visibility.copy(showTags = checked)) },
                 )
-                VisibilityRowDivider()
+                SettingsDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 VisibilityToggleRow(
                     label = stringResource(R.string.visibility_field_cardholder_name),
                     supportingText = stringResource(R.string.visibility_field_cardholder_hint),
@@ -477,7 +475,6 @@ private fun ThemeSettingsSection(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp)
             .testTag("settings_theme_section"),
     ) {
         Text(
@@ -533,10 +530,7 @@ private fun ThemeSettingsSection(
                         }
                     }
                     if (index < options.lastIndex) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
+                        SettingsDivider(modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
@@ -590,10 +584,10 @@ private fun VisibilityToggleRow(
 }
 
 @Composable
-private fun VisibilityRowDivider() {
+private fun SettingsDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = modifier,
     )
 }
 

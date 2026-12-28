@@ -112,6 +112,7 @@ fun AddCardScreen(
     onClose: () -> Unit,
     initialInput: NewCardInput? = null,
     existingTags: List<String> = emptyList(),
+    visibility: CardFrontVisibility = CardFrontVisibility(),
     modifier: Modifier = Modifier,
 ) {
     var label by remember(initialInput) { mutableStateOf(initialInput?.label.orEmpty()) }
@@ -157,6 +158,9 @@ fun AddCardScreen(
         if (syncHex) {
             hexDraft = formatHexColor(normalized)
             isHexInvalid = false
+            if (saveErrorRes == R.string.error_card_color_save_invalid) {
+                saveErrorRes = null
+            }
         }
     }
 
@@ -166,6 +170,9 @@ fun AddCardScreen(
         cardColorArgb = normalized
         hexDraft = formatHexColor(normalized)
         isHexInvalid = false
+        if (saveErrorRes == R.string.error_card_color_save_invalid) {
+            saveErrorRes = null
+        }
     }
 
     fun onHexDraftChange(raw: String) {
@@ -174,6 +181,9 @@ fun AddCardScreen(
         val parsed = parseHexColorInput(trimmed)
         if (parsed != null) {
             isHexInvalid = false
+            if (saveErrorRes == R.string.error_card_color_save_invalid) {
+                saveErrorRes = null
+            }
             applyColor(parsed, syncHex = false)
         } else {
             isHexInvalid = true
@@ -240,7 +250,10 @@ fun AddCardScreen(
 
             is CardValidationResult.Valid -> {
                 validationErrors = emptySet()
-                if (isHexInvalid) return
+                if (isHexInvalid) {
+                    saveErrorRes = R.string.error_card_color_save_invalid
+                    return
+                }
                 try {
                     onSaveCard(result.input)
                     label = ""
@@ -272,6 +285,7 @@ fun AddCardScreen(
         label = label.trim().ifEmpty { stringResource(R.string.add_card_preview_fallback) },
         network = selectedNetwork,
         colorArgb = cardColorArgb,
+        cardholderName = cardholderName.trim().ifEmpty { null },
         tags = effectiveTags,
     )
 
@@ -318,7 +332,7 @@ fun AddCardScreen(
             ) {
                 CardFrontView(
                     card = previewCard,
-                    visibility = CardFrontVisibility(),
+                    visibility = visibility,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_card_preview"),
@@ -362,6 +376,13 @@ fun AddCardScreen(
                         isCustomPickerExpanded = false
                     },
                     onToggleCustom = {
+                        if (isCustomPickerExpanded) {
+                            hexDraft = formatHexColor(cardColorArgb)
+                            isHexInvalid = false
+                            if (saveErrorRes == R.string.error_card_color_save_invalid) {
+                                saveErrorRes = null
+                            }
+                        }
                         isCustomPickerExpanded = !isCustomPickerExpanded
                     },
                     onHsvChange = ::applyHsv,

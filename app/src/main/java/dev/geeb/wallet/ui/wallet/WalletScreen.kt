@@ -296,6 +296,7 @@ fun WalletScreen(
             onClose = { cardEditor = null },
             initialInput = (editor as? CardEditorState.Edit)?.initialInput,
             existingTags = ownerTags,
+            visibility = visibility,
             modifier = modifier,
         )
         return

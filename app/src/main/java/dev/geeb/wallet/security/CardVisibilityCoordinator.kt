@@ -5,6 +5,7 @@ import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
+import javax.crypto.Cipher
 
 enum class VisibilityStatusNotice {
     AUTH_CANCELLED,
@@ -90,22 +91,18 @@ class CardVisibilityCoordinator(
                         prompts.subtitleGeneral
                     },
                 ) { authResult ->
-                    when (authResult) {
-                        is DeviceAuthResult.Cancelled -> finish(VisibilityStatusNotice.AUTH_CANCELLED)
-                        is DeviceAuthResult.Failed -> finish(authResult.notice.toVisibilityNotice())
-                        is DeviceAuthResult.Succeeded -> {
-                            try {
-                                val collected = LinkedHashMap<String, String?>(cards.size)
-                                for (card in cards) {
-                                    val cipher = authResult.unlockedCipher ?: repository.prepareRevealCipher()
-                                    collected[card.id] = repository.decryptCardholderName(card.id, cipher)
-                                }
-                                commitNamesOnAndPersist(requested, collected, ::finish)
-                            } catch (e: WalletStorageException) {
-                                finish(e.toVisibilityNotice())
-                            } catch (_: Throwable) {
-                                finish(VisibilityStatusNotice.DATA_ERROR)
+                    handleAuthResult(authResult, ::finish) { unlockedCipher ->
+                        try {
+                            val collected = LinkedHashMap<String, String?>(cards.size)
+                            for (card in cards) {
+                                val cipher = unlockedCipher ?: repository.prepareRevealCipher()
+                                collected[card.id] = repository.decryptCardholderName(card.id, cipher)
                             }
+                            commitNamesOnAndPersist(requested, collected, ::finish)
+                        } catch (e: WalletStorageException) {
+                            finish(e.toVisibilityNotice())
+                        } catch (_: Throwable) {
+                            finish(VisibilityStatusNotice.DATA_ERROR)
                         }
                     }
                 }
@@ -116,20 +113,16 @@ class CardVisibilityCoordinator(
                     title = prompts.title,
                     subtitle = prompts.subtitleClearNames,
                 ) { authResult ->
-                    when (authResult) {
-                        is DeviceAuthResult.Cancelled -> finish(VisibilityStatusNotice.AUTH_CANCELLED)
-                        is DeviceAuthResult.Failed -> finish(authResult.notice.toVisibilityNotice())
-                        is DeviceAuthResult.Succeeded -> {
-                            try {
-                                val clearedFronts = repository.clearCardholderNamesOnFronts()
-                                visibilityStore.save(requested)
-                                onStateApplied(requested, clearedFronts)
-                                finish(null)
-                            } catch (e: WalletStorageException) {
-                                finish(e.toVisibilityNotice())
-                            } catch (_: Throwable) {
-                                finish(VisibilityStatusNotice.DATA_ERROR)
-                            }
+                    handleAuthResult(authResult, ::finish) {
+                        try {
+                            val clearedFronts = repository.clearCardholderNamesOnFronts()
+                            visibilityStore.save(requested)
+                            onStateApplied(requested, clearedFronts)
+                            finish(null)
+                        } catch (e: WalletStorageException) {
+                            finish(e.toVisibilityNotice())
+                        } catch (_: Throwable) {
+                            finish(VisibilityStatusNotice.DATA_ERROR)
                         }
                     }
                 }
@@ -140,17 +133,13 @@ class CardVisibilityCoordinator(
                     title = prompts.title,
                     subtitle = prompts.subtitleGeneral,
                 ) { authResult ->
-                    when (authResult) {
-                        is DeviceAuthResult.Cancelled -> finish(VisibilityStatusNotice.AUTH_CANCELLED)
-                        is DeviceAuthResult.Failed -> finish(authResult.notice.toVisibilityNotice())
-                        is DeviceAuthResult.Succeeded -> {
-                            try {
-                                visibilityStore.save(requested)
-                                onStateApplied(requested, null)
-                                finish(null)
-                            } catch (_: Throwable) {
-                                finish(VisibilityStatusNotice.DATA_ERROR)
-                            }
+                    handleAuthResult(authResult, ::finish) {
+                        try {
+                            visibilityStore.save(requested)
+                            onStateApplied(requested, null)
+                            finish(null)
+                        } catch (_: Throwable) {
+                            finish(VisibilityStatusNotice.DATA_ERROR)
                         }
                     }
                 }
@@ -189,44 +178,59 @@ class CardVisibilityCoordinator(
             subtitle = subtitle,
             decryptCipher = preparedCipher,
         ) { authResult ->
-            when (authResult) {
-                is DeviceAuthResult.Cancelled -> {
+            handleAuthResult(
+                authResult = authResult,
+                finish = finish,
+                onAbort = { collectedNames.clear() },
+            ) { resultCipher ->
+                val unlockedCipher = resultCipher ?: preparedCipher
+                val name = try {
+                    repository.decryptCardholderName(card.id, unlockedCipher)
+                } catch (e: WalletStorageException) {
                     collectedNames.clear()
-                    finish(VisibilityStatusNotice.AUTH_CANCELLED)
-                }
-
-                is DeviceAuthResult.Failed -> {
+                    finish(e.toVisibilityNotice())
+                    return@handleAuthResult
+                } catch (_: Throwable) {
                     collectedNames.clear()
-                    finish(authResult.notice.toVisibilityNotice())
+                    finish(VisibilityStatusNotice.DATA_ERROR)
+                    return@handleAuthResult
                 }
+                collectedNames[card.id] = name
 
-                is DeviceAuthResult.Succeeded -> {
-                    val unlockedCipher = authResult.unlockedCipher ?: preparedCipher
-                    val name = try {
-                        repository.decryptCardholderName(card.id, unlockedCipher)
-                    } catch (e: WalletStorageException) {
-                        collectedNames.clear()
-                        finish(e.toVisibilityNotice())
-                        return@authenticate
-                    } catch (_: Throwable) {
-                        collectedNames.clear()
-                        finish(VisibilityStatusNotice.DATA_ERROR)
-                        return@authenticate
-                    }
-                    collectedNames[card.id] = name
-
-                    if (index + 1 < cards.size) {
-                        syncCardholderNamesPerCard(
-                            cards = cards,
-                            index = index + 1,
-                            collectedNames = collectedNames,
-                            requested = requested,
-                            finish = finish,
-                        )
-                    } else {
-                        commitNamesOnAndPersist(requested, collectedNames, finish)
-                    }
+                if (index + 1 < cards.size) {
+                    syncCardholderNamesPerCard(
+                        cards = cards,
+                        index = index + 1,
+                        collectedNames = collectedNames,
+                        requested = requested,
+                        finish = finish,
+                    )
+                } else {
+                    commitNamesOnAndPersist(requested, collectedNames, finish)
                 }
+            }
+        }
+    }
+
+    private fun handleAuthResult(
+        authResult: DeviceAuthResult,
+        finish: (VisibilityStatusNotice?) -> Unit,
+        onAbort: (() -> Unit)? = null,
+        onSucceeded: (unlockedCipher: Cipher?) -> Unit,
+    ) {
+        when (authResult) {
+            is DeviceAuthResult.Cancelled -> {
+                onAbort?.invoke()
+                finish(VisibilityStatusNotice.AUTH_CANCELLED)
+            }
+
+            is DeviceAuthResult.Failed -> {
+                onAbort?.invoke()
+                finish(authResult.notice.toVisibilityNotice())
+            }
+
+            is DeviceAuthResult.Succeeded -> {
+                onSucceeded(authResult.unlockedCipher)
             }
         }
     }

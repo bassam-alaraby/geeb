@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -23,6 +24,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.demo.DemoCards
+import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.ui.components.CardColorArgbSemanticsKey
@@ -30,6 +32,7 @@ import dev.geeb.wallet.ui.components.formatHexColor
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -143,6 +146,10 @@ class WalletCardAppearanceTest {
                 .performScrollTo()
                 .assertIsDisplayed()
             composeRule.onNodeWithTag("add_card_save").performClick()
+            composeRule.onNodeWithTag("add_card_error").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Enter a valid 6-digit hex color before saving.")
+                .performScrollTo()
+                .assertIsDisplayed()
             assertEquals(2, cards.size)
 
             // Slider interaction updates preview live and syncs the hex input.
@@ -245,6 +252,135 @@ class WalletCardAppearanceTest {
         }
     }
 
+    @Test
+    fun collapsingCustomColorAfterInvalidHexResetsDraftAndAllowsSavingLastValidColor() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storageDir = File(context.cacheDir, "card-appearance-collapse-${UUID.randomUUID()}")
+        val repo = WalletRepository(storageDir, InMemoryFrontCipher(), InMemoryPaymentKeyProtector())
+        var cards by mutableStateOf(repo.loadFronts())
+
+        try {
+            composeRule.setContent {
+                GeebTheme {
+                    WalletScreen(
+                        ownerCards = cards,
+                        demoCards = DemoCards.entries,
+                        onAddCard = { input ->
+                            val saved = repo.saveCard(input)
+                            cards = cards + saved
+                        },
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Fallback Color")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789009")
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("1129")
+
+            // Select a valid preset color first, then open custom picker and enter invalid hex.
+            val lastValidColor = 0xFF1F3B52L
+            composeRule.onNodeWithTag("card_color_preset_navy").performScrollTo().performClick()
+            assertEquals(lastValidColor, previewColorArgb())
+            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            replaceHexInput("#ZZZ")
+            Espresso.closeSoftKeyboard()
+
+            // Save while expanded and invalid surfaces a clear error and does not save.
+            composeRule.onNodeWithTag("add_card_save").performClick()
+            composeRule.onNodeWithTag("add_card_error").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Enter a valid 6-digit hex color before saving.")
+                .performScrollTo()
+                .assertIsDisplayed()
+            assertTrue(cards.isEmpty())
+
+            // Collapsing resets the invalid draft and allows saving with the last valid color.
+            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("add_card_save").performClick()
+            composeRule.waitForIdle()
+
+            assertEquals(1, cards.size)
+            assertEquals(lastValidColor, cards.single().colorArgb)
+
+            // Re-opening Add Card and entering/collapsing invalid hex resets the draft text on reopen.
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("card_color_preset_plum").performScrollTo().performClick()
+            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            replaceHexInput("bad")
+            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            assertEquals("#5A2E42", editableText("input_card_color_hex"))
+        } finally {
+            storageDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun addCardPreviewRespectsCardFrontVisibilityWithoutLeakingPaymentDetails() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storageDir = File(context.cacheDir, "card-appearance-visibility-${UUID.randomUUID()}")
+        val repo = WalletRepository(storageDir, InMemoryFrontCipher(), InMemoryPaymentKeyProtector())
+        var visibility by mutableStateOf(
+            CardFrontVisibility(
+                showCardholderName = true,
+                showTags = false,
+                showChip = false,
+            ),
+        )
+
+        try {
+            composeRule.setContent {
+                GeebTheme {
+                    WalletScreen(
+                        ownerCards = repo.loadFronts(),
+                        demoCards = DemoCards.entries,
+                        visibility = visibility,
+                        onAddCard = { repo.saveCard(it, showCardholderNameOnFront = visibility.showCardholderName) },
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Preview Card")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789012")
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("0120")
+            composeRule.onNodeWithTag("input_cardholder_name").performScrollTo().performTextInput("Amira Hassan")
+            composeRule.onNodeWithTag("input_card_cvv").performScrollTo().performTextInput("432")
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextInput("Travel")
+            composeRule.onNodeWithTag("add_tag_button").performClick()
+            Espresso.closeSoftKeyboard()
+
+            // Custom visibility: cardholder name shown; tags and chip hidden.
+            assertPreviewDescendantCount("card_front_cardholder", 1)
+            assertPreviewDescendantCount("card_front_tags", 0)
+            assertPreviewDescendantCount("card_front_chip", 0)
+            assertTrue(previewDescription().contains("Amira Hassan"))
+            assertFalse(previewDescription().contains("Travel"))
+
+            // No payment details, expiry, expiry warning, or CVV leak in preview semantics.
+            val previewStrings = collectSemanticsStrings(
+                composeRule.onNodeWithTag("add_card_preview").fetchSemanticsNode(),
+            )
+            listOf("4000", "9012", "01/20", "0120", "Expired", "expired", "432").forEach { secret ->
+                assertTrue(
+                    "Preview semantics leaked '$secret': $previewStrings",
+                    previewStrings.none { it.contains(secret) },
+                )
+            }
+
+            // Flipping showCardholderName off hides cardholder name in live preview immediately.
+            composeRule.runOnIdle {
+                visibility = visibility.copy(showCardholderName = false)
+            }
+            composeRule.waitForIdle()
+            assertPreviewDescendantCount("card_front_cardholder", 0)
+            assertFalse(previewDescription().contains("Amira Hassan"))
+        } finally {
+            storageDir.deleteRecursively()
+        }
+    }
+
     private fun previewColorArgb(): Long = nodeColorArgb("add_card_preview")
 
     private fun nodeColorArgb(testTag: String): Long {
@@ -272,6 +408,27 @@ class WalletCardAppearanceTest {
     private fun replaceHexInput(hex: String) {
         composeRule.onNodeWithTag("input_card_color_hex").performScrollTo().performTextClearance()
         composeRule.onNodeWithTag("input_card_color_hex").performTextInput(hex)
+    }
+
+    private fun assertPreviewDescendantCount(childTag: String, expected: Int) {
+        composeRule.onNodeWithTag("add_card_preview").performScrollTo()
+        val count = collectDescendantTags(
+            composeRule.onNodeWithTag("add_card_preview", useUnmergedTree = true).fetchSemanticsNode(),
+        ).count { it == childTag }
+        assertEquals(
+            "Expected $expected node(s) tagged '$childTag' inside 'add_card_preview', found $count",
+            expected,
+            count,
+        )
+    }
+
+    private fun collectDescendantTags(node: SemanticsNode): List<String> {
+        val tags = mutableListOf<String>()
+        if (SemanticsProperties.TestTag in node.config) {
+            tags += node.config[SemanticsProperties.TestTag]
+        }
+        node.children.forEach { tags += collectDescendantTags(it) }
+        return tags
     }
 
     private fun editableText(testTag: String): String =

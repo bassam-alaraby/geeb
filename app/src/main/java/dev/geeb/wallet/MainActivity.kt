@@ -43,6 +43,7 @@ import dev.geeb.wallet.security.SecureClipboardController
 import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
+import java.io.IOException
 
 class MainActivity : FragmentActivity() {
 
@@ -187,8 +188,12 @@ class MainActivity : FragmentActivity() {
                     },
                     themeMode = themeMode,
                     onThemeModeChange = { nextMode ->
-                        themePreferences.save(nextMode)
-                        themeMode = nextMode
+                        try {
+                            themePreferences.save(nextMode)
+                            themeMode = nextMode
+                        } catch (_: IOException) {
+                            // Keep the previous themeMode if storage cannot be updated.
+                        }
                     },
                 )
             }

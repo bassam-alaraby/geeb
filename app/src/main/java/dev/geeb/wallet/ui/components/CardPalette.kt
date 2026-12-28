@@ -171,20 +171,21 @@ internal fun cardPaletteFor(colorArgb: Long): CardPalette {
     } else {
         Color.Black.copy(alpha = 0.10f)
     }
-    val fallbackPill = if (isDarkCard) {
-        Color.Black.copy(alpha = 0.24f)
-    } else {
-        Color.White.copy(alpha = 0.28f)
-    }
-    val pillBackground = if (
-        gradientColors.all { stop ->
-            contrastRatio(contentColor, compositeOver(preferredPill, stop)) >= WCAG_AA_CONTRAST
+    val pillOverlay = if (isDarkCard) Color.Black else Color.White
+    val fallbackCandidates = listOf(
+        if (isDarkCard) 0.24f else 0.28f,
+        0.45f,
+        0.65f,
+        0.85f,
+        1f,
+    ).map { alpha -> pillOverlay.copy(alpha = alpha) }
+    val pillBackground = (listOf(preferredPill) + fallbackCandidates)
+        .firstOrNull { candidate ->
+            gradientColors.all { stop ->
+                contrastRatio(contentColor, compositeOver(candidate, stop)) >= WCAG_AA_CONTRAST
+            }
         }
-    ) {
-        preferredPill
-    } else {
-        fallbackPill
-    }
+        ?: pillOverlay
 
     val borderColor = if (isDarkCard) {
         Color.White.copy(alpha = 0.18f)

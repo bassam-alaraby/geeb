@@ -143,6 +143,36 @@ class CardPaletteTest {
     }
 
     @Test
+    fun pillFallbackMaintainsWcagAaContrastAcrossMidToneBoundary() {
+        val minRatio = 4.5f
+        var sawFallback = false
+        for (channel in 0x00..0xFF) {
+            val gray = 0xFF000000L or
+                (channel.toLong() shl 16) or
+                (channel.toLong() shl 8) or
+                channel.toLong()
+            val palette = cardPaletteFor(gray)
+            val preferredPill = if (palette.isDarkCard) {
+                Color.White.copy(alpha = 0.16f)
+            } else {
+                Color.Black.copy(alpha = 0.10f)
+            }
+            if (palette.pillBackground != preferredPill) {
+                sawFallback = true
+            }
+            for (stop in palette.gradientColors) {
+                val compositedPill = compositeOver(palette.pillBackground, stop)
+                val pillRatio = contrastRatio(palette.contentColor, compositedPill)
+                assertTrue(
+                    "Pill contrast $pillRatio < $minRatio for ${formatHexColor(gray)} on stop $stop",
+                    pillRatio >= minRatio,
+                )
+            }
+        }
+        assertTrue("Expected grayscale sweep to exercise fallback pill selection", sawFallback)
+    }
+
+    @Test
     fun selectsDarkInkForMidToneWherePreviousLuminanceThresholdFailed() {
         val midTone = 0xFF66CC66L // luminance ~0.46, previously close to threshold; #70B870 ~0.37
         val clearlyMidTone = 0xFF70B870L

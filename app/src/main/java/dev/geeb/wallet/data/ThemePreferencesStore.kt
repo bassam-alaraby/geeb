@@ -27,21 +27,6 @@ class ThemePreferencesStore(private val storageDir: File) {
         if (!storageDir.exists() && !storageDir.mkdirs()) {
             throw IOException("Could not create theme preferences directory.")
         }
-        val tempFile = File(storageDir, "$THEME_PREF_FILE_NAME.tmp")
-        try {
-            tempFile.outputStream().use { out ->
-                out.write(mode.storageValue.toByteArray(Charsets.UTF_8))
-                out.fd.sync()
-            }
-            if (!tempFile.renameTo(prefFile)) {
-                if (prefFile.exists()) prefFile.delete()
-                if (!tempFile.renameTo(prefFile)) {
-                    throw IOException("Failed to persist theme preference atomically.")
-                }
-            }
-        } catch (e: Throwable) {
-            tempFile.delete()
-            throw e
-        }
+        writeFileAtomically(prefFile, mode.storageValue.toByteArray(Charsets.UTF_8))
     }
 }

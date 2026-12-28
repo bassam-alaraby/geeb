@@ -36,23 +36,7 @@ class CardVisibilityStore(
         if (!storageDir.exists() && !storageDir.mkdirs()) {
             throw IOException("Could not create wallet settings directory.")
         }
-        val content = encode(visibility)
-        val tempFile = File(storageDir, "$VISIBILITY_FILE_NAME.tmp")
-        try {
-            tempFile.outputStream().use { out ->
-                out.write(content)
-                out.fd.sync()
-            }
-            if (!tempFile.renameTo(visibilityFile)) {
-                if (visibilityFile.exists()) visibilityFile.delete()
-                if (!tempFile.renameTo(visibilityFile)) {
-                    throw IOException("Failed to persist card visibility settings atomically.")
-                }
-            }
-        } catch (e: Throwable) {
-            tempFile.delete()
-            throw e
-        }
+        writeFileAtomically(visibilityFile, encode(visibility))
     }
 
     private fun encode(visibility: CardFrontVisibility): ByteArray = ByteArrayOutputStream().use { baos ->
