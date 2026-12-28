@@ -65,6 +65,36 @@ for FORBIDDEN_TOKEN in \
   fi
 done
 
+echo "--- Scanning compiled DEX files for forbidden analytics/network SDKs ---"
+python3 - "$APK_PATH" <<'PY'
+import sys, zipfile
+
+apk_path = sys.argv[1]
+forbidden_prefixes = (
+    b"Lcom/google/firebase/",
+    b"Lcom/google/android/gms/",
+    b"Lcom/google/android/datatransport/",
+    b"Lcom/amplitude/",
+    b"Lcom/mixpanel/",
+    b"Lio/sentry/",
+    b"Lokhttp3/",
+    b"Lretrofit2/",
+    b"Lio/ktor/",
+)
+with zipfile.ZipFile(apk_path) as zf:
+    dex_files = [name for name in zf.namelist() if name.endswith(".dex")]
+    if not dex_files:
+        print("FAIL: No DEX files found in APK", file=sys.stderr)
+        sys.exit(1)
+    for dex in dex_files:
+        data = zf.read(dex)
+        for prefix in forbidden_prefixes:
+            if prefix in data:
+                print(f"FAIL: Forbidden SDK class prefix {prefix.decode()} found in {dex}", file=sys.stderr)
+                sys.exit(1)
+print(f"Scanned {len(dex_files)} DEX file(s): no analytics or networking SDKs found.")
+PY
+
 echo "--- APK badging summary ---"
 "$AAPT2" dump badging "$APK_PATH" | grep -E '^(package:|application-label:|application-icon-|launchable-activity:|sdkVersion:|targetSdkVersion:)'
 

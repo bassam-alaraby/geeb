@@ -75,6 +75,14 @@ import kotlin.math.roundToInt
 private const val TRANSITION_DURATION_MS = 260
 private val HorizontalScreenPadding = 20.dp
 private val CardPeekHeight = 80.dp
+private val CenteredHintSpacing = 24.dp
+private val CenteredHintReservedHeight = 56.dp
+
+private data class CardInspectionState(
+    val cardId: String,
+    val startSlotRect: Rect? = null,
+    val isClosing: Boolean = false,
+)
 
 /**
  * Main offline wallet screen.
@@ -90,22 +98,29 @@ fun WalletScreen(
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
-    var activeCardId by remember { mutableStateOf<String?>(null) }
-    var isClosing by remember { mutableStateOf(false) }
-    var startSlotRect by remember { mutableStateOf<Rect?>(null) }
+    var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val slotRectsInRoot = remember { mutableStateMapOf<String, Rect>() }
     val transition = remember { Animatable(0f) }
 
     val displayedCards = if (isDemoMode) demoCards else ownerCards
-    val activeCard = displayedCards.firstOrNull { it.id == activeCardId }
+    val activeCard = inspection?.let { state -> displayedCards.firstOrNull { it.id == state.cardId } }
 
-    LaunchedEffect(activeCardId, isClosing) {
-        if (activeCardId == null) {
+    fun closeActiveCard() {
+        val current = inspection ?: return
+        if (current.isClosing) return
+        inspection = current.copy(
+            startSlotRect = slotRectsInRoot[current.cardId] ?: current.startSlotRect,
+            isClosing = true,
+        )
+    }
+
+    LaunchedEffect(inspection?.cardId, inspection?.isClosing) {
+        val current = inspection ?: run {
             transition.snapTo(0f)
             return@LaunchedEffect
         }
-        val target = if (isClosing) 0f else 1f
+        val target = if (current.isClosing) 0f else 1f
         transition.animateTo(
             targetValue = target,
             animationSpec = tween(
@@ -113,17 +128,13 @@ fun WalletScreen(
                 easing = FastOutSlowInEasing,
             ),
         )
-        if (isClosing) {
-            activeCardId = null
-            startSlotRect = null
-            isClosing = false
+        if (current.isClosing) {
+            inspection = null
         }
     }
 
-    BackHandler(enabled = activeCard != null && !isClosing) {
-        // Refresh the slot rect in case layout shifted, then animate back to it.
-        startSlotRect = activeCardId?.let { slotRectsInRoot[it] } ?: startSlotRect
-        isClosing = true
+    BackHandler(enabled = activeCard != null && inspection?.isClosing == false) {
+        closeActiveCard()
     }
 
     val progress = transition.value
@@ -141,7 +152,9 @@ fun WalletScreen(
         ) {
             val containerWidth = maxWidth
             val containerHeight = maxHeight
-            val centeredCardWidth = (containerWidth - HorizontalScreenPadding * 2).coerceAtLeast(200.dp)
+            val maxCardWidth = (containerWidth - HorizontalScreenPadding * 2).coerceAtLeast(160.dp)
+            val maxCardHeight = (containerHeight - CenteredHintReservedHeight - 32.dp).coerceAtLeast(100.dp)
+            val centeredCardWidth = minOf(maxCardWidth, maxCardHeight * CARD_ASPECT_RATIO)
             val centeredCardHeight = centeredCardWidth / CARD_ASPECT_RATIO
 
             val backgroundSemanticsModifier = if (activeCard != null) {
@@ -158,9 +171,7 @@ fun WalletScreen(
                 WalletTopBar(
                     isDemoMode = isDemoMode,
                     onExitDemo = {
-                        activeCardId = null
-                        startSlotRect = null
-                        isClosing = false
+                        inspection = null
                         isDemoMode = false
                     },
                 )
@@ -185,14 +196,15 @@ fun WalletScreen(
                     CardStack(
                         cards = displayedCards,
                         visibility = visibility,
-                        activeCardId = activeCardId,
+                        activeCardId = inspection?.cardId,
                         stackTransitionProgress = progress,
                         onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
                         onCardTap = { card ->
-                            if (activeCardId == null) {
-                                startSlotRect = slotRectsInRoot[card.id]
-                                isClosing = false
-                                activeCardId = card.id
+                            if (inspection == null) {
+                                inspection = CardInspectionState(
+                                    cardId = card.id,
+                                    startSlotRect = slotRectsInRoot[card.id],
+                                )
                             }
                         },
                         modifier = Modifier
@@ -206,7 +218,7 @@ fun WalletScreen(
                 val scrimDescription = stringResource(R.string.scrim_close_description)
                 val centeredStateDescription = stringResource(R.string.centered_card_state_description)
 
-                val startRect = startSlotRect ?: Rect(
+                val startRect = inspection?.startSlotRect ?: Rect(
                     offset = Offset(
                         x = rootOrigin.x + with(density) { HorizontalScreenPadding.toPx() },
                         y = rootOrigin.y + with(density) { 120.dp.toPx() },
@@ -225,7 +237,8 @@ fun WalletScreen(
                 val startHeightDp = with(density) { startRect.height.toDp() }
 
                 val targetLeftDp = (containerWidth - centeredCardWidth) / 2f
-                val targetTopDp = (containerHeight - centeredCardHeight) / 2f
+                val targetTopDp = ((containerHeight - CenteredHintReservedHeight - centeredCardHeight) / 2f)
+                    .coerceAtLeast(16.dp)
 
                 val currentLeftDp = lerp(startLeftDp, targetLeftDp, progress)
                 val currentTopDp = lerp(startTopDp, targetTopDp, progress)
@@ -241,19 +254,11 @@ fun WalletScreen(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                        ) {
-                            if (!isClosing) {
-                                startSlotRect = activeCardId?.let { slotRectsInRoot[it] } ?: startSlotRect
-                                isClosing = true
-                            }
-                        }
+                        ) { closeActiveCard() }
                         .semantics {
                             contentDescription = scrimDescription
                             onClick(label = scrimDescription) {
-                                if (!isClosing) {
-                                    startSlotRect = activeCardId?.let { slotRectsInRoot[it] } ?: startSlotRect
-                                    isClosing = true
-                                }
+                                closeActiveCard()
                                 true
                             }
                         },
@@ -298,7 +303,9 @@ fun WalletScreen(
                             .offset {
                                 IntOffset(
                                     x = 0,
-                                    y = with(density) { (targetTopDp + centeredCardHeight + 24.dp).toPx() }.roundToInt(),
+                                    y = with(density) {
+                                        (targetTopDp + centeredCardHeight + CenteredHintSpacing).toPx()
+                                    }.roundToInt(),
                                 )
                             }
                             .padding(horizontal = 32.dp),

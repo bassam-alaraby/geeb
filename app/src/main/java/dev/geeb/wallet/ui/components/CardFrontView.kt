@@ -30,7 +30,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
@@ -145,9 +144,10 @@ fun CardFrontView(
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (visibility.showCardholderName && !card.cardholderName.isNullOrBlank()) {
+                val visibleHolder = visibleCardholderName(card, visibility)
+                if (visibleHolder != null) {
                     Text(
-                        text = card.cardholderName,
+                        text = visibleHolder,
                         style = MaterialTheme.typography.labelLarge.copy(
                             letterSpacing = 0.4.sp,
                         ),
@@ -157,12 +157,13 @@ fun CardFrontView(
                     )
                 }
 
-                if (visibility.showTags && card.tags.isNotEmpty()) {
+                val tags = visibleTags(card, visibility)
+                if (tags.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        card.tags.forEach { tag ->
+                        tags.forEach { tag ->
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = pillBackground,
@@ -184,6 +185,16 @@ fun CardFrontView(
     }
 }
 
+private fun visibleCardholderName(
+    card: CardFront,
+    visibility: CardFrontVisibility,
+): String? = card.cardholderName?.takeIf { visibility.showCardholderName && it.isNotBlank() }
+
+private fun visibleTags(
+    card: CardFront,
+    visibility: CardFrontVisibility,
+): List<String> = if (visibility.showTags) card.tags else emptyList()
+
 private fun buildCardFrontAccessibilityDescription(
     card: CardFront,
     visibility: CardFrontVisibility,
@@ -196,11 +207,10 @@ private fun buildCardFrontAccessibilityDescription(
     if (visibility.showNetworkLogo) {
         parts += card.network.displayName
     }
-    if (visibility.showCardholderName && !card.cardholderName.isNullOrBlank()) {
-        parts += card.cardholderName
-    }
-    if (visibility.showTags && card.tags.isNotEmpty()) {
-        parts += tagsTemplate.format(card.tags.joinToString(", "))
+    visibleCardholderName(card, visibility)?.let { parts += it }
+    val tags = visibleTags(card, visibility)
+    if (tags.isNotEmpty()) {
+        parts += tagsTemplate.format(tags.joinToString(", "))
     }
     return parts.joinToString(", ")
 }
@@ -305,79 +315,5 @@ private fun GenericNetworkMark(
                 )
             }
         }
-    }
-}
-
-/**
- * Simple text-free wallet glyph with two cards peeking out, matching the Geeb launcher icon.
- */
-@Composable
-fun WalletMark(
-    modifier: Modifier = Modifier,
-    walletColor: Color = MaterialTheme.colorScheme.primary,
-    frontCardColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    backCardColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    claspColor: Color = lerp(walletColor, Color.Black, 0.24f),
-) {
-    Canvas(modifier = modifier) {
-        val scaleX = size.width / 108f
-        val scaleY = size.height / 108f
-        val s = minOf(scaleX, scaleY)
-        val offsetX = (size.width - 108f * s) / 2f
-        val offsetY = (size.height - 108f * s) / 2f
-
-        fun pt(x: Float, y: Float) = Offset(offsetX + x * s, offsetY + y * s)
-        fun sz(w: Float, h: Float) = Size(w * s, h * s)
-        fun cr(r: Float) = CornerRadius(r * s, r * s)
-
-        // Back card peeking upper right
-        rotate(degrees = 9f, pivot = pt(56f, 50f)) {
-            drawRoundRect(
-                color = backCardColor,
-                topLeft = pt(35f, 24f),
-                size = sz(42f, 34f),
-                cornerRadius = cr(5f),
-            )
-        }
-
-        // Front card peeking upper left
-        rotate(degrees = -6f, pivot = pt(49f, 52f)) {
-            drawRoundRect(
-                color = frontCardColor,
-                topLeft = pt(27f, 29f),
-                size = sz(42f, 34f),
-                cornerRadius = cr(5f),
-            )
-            drawRoundRect(
-                color = claspColor.copy(alpha = 0.25f),
-                topLeft = pt(27f, 29f),
-                size = sz(42f, 34f),
-                cornerRadius = cr(5f),
-                style = Stroke(width = 1.6f * s),
-            )
-        }
-
-        // Wallet body
-        drawRoundRect(
-            color = walletColor,
-            topLeft = pt(20f, 44f),
-            size = sz(68f, 42f),
-            cornerRadius = cr(8f),
-        )
-
-        // Clasp strap on right edge
-        drawRoundRect(
-            color = claspColor,
-            topLeft = pt(64f, 57f),
-            size = sz(24f, 16f),
-            cornerRadius = cr(8f),
-        )
-
-        // Snap button dot
-        drawCircle(
-            color = frontCardColor,
-            radius = 3.2f * s,
-            center = pt(72f, 65f),
-        )
     }
 }

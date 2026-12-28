@@ -17,10 +17,12 @@ import org.junit.runner.RunWith
 class PackagePrivacyTest {
 
     @Test
-    fun installedPackageOmitsNetworkPermissionsAndDisablesBackup() {
+    fun installedPackageOmitsNetworkPermissionsAnalyticsAndDisablesBackup() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packageManager = context.packageManager
-        val flags = PackageManager.GET_PERMISSIONS
+        val flags = PackageManager.GET_PERMISSIONS or
+            PackageManager.GET_SERVICES or
+            PackageManager.GET_PROVIDERS
         val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageInfo(
                 context.packageName,
@@ -44,6 +46,18 @@ class PackagePrivacyTest {
             "Geeb must not request ACCESS_WIFI_STATE permission",
             "android.permission.ACCESS_WIFI_STATE" in requestedPermissions,
         )
+
+        val forbiddenComponentTokens = listOf("firebase", "gms", "analytics", "crashlytics", "sentry")
+        val components = packageInfo.services?.map { it.name }.orEmpty() +
+            packageInfo.providers?.map { it.name }.orEmpty()
+        for (component in components) {
+            for (token in forbiddenComponentTokens) {
+                assertFalse(
+                    "Unexpected analytics/online component '$component' installed in package",
+                    component.lowercase().contains(token),
+                )
+            }
+        }
 
         val appInfo = packageInfo.applicationInfo
         assertNotNull(appInfo)

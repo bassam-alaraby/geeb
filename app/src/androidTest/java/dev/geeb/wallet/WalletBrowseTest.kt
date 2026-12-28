@@ -103,6 +103,24 @@ class WalletBrowseTest {
             2f,
         )
         assertNoSensitiveFrontContent()
+
+        // Inspect the second distinct card as well, then return it to the same slot.
+        val secondInitialBounds = composeRule.onNodeWithTag("card_front_demo-everyday").getUnclippedBoundsInRoot()
+        composeRule.onNodeWithTag("card_front_demo-everyday").performClick()
+        composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
+        assertNoSensitiveFrontContent()
+
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        val secondReturnedBounds = composeRule.onNodeWithTag("card_front_demo-everyday").getUnclippedBoundsInRoot()
+        assertEquals(
+            "Second card should return to its original vertical slot",
+            secondInitialBounds.top.value,
+            secondReturnedBounds.top.value,
+            2f,
+        )
+        assertNoSensitiveFrontContent()
     }
 
     @Test
@@ -115,13 +133,13 @@ class WalletBrowseTest {
     }
 
     private fun assertNoSensitiveFrontContent() {
-        val digitRunRegex = Regex("""\d{3,}""")
+        val digitRegex = Regex("""\d""")
         val expiryRegex = Regex("""\b(0[1-9]|1[0-2])/\d{2}\b""")
         val sensitiveWords = listOf("cvv", "cvc", "expir", "valid thru", "authenticate", "pin", "fingerprint")
 
         val allText = collectSemanticsStrings(composeRule.onRoot().fetchSemanticsNode())
         for (value in allText) {
-            assertFalse("Unexpected digits exposed on front: '$value'", digitRunRegex.containsMatchIn(value))
+            assertFalse("Unexpected digits exposed on front: '$value'", digitRegex.containsMatchIn(value))
             assertFalse("Unexpected expiry exposed on front: '$value'", expiryRegex.containsMatchIn(value))
             for (word in sensitiveWords) {
                 assertFalse(
