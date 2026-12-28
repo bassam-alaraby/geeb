@@ -66,11 +66,14 @@ Leading `~/` in `storeFile` is expanded automatically. If any signing input is s
 ```bash
 ./gradlew assembleRelease
 ./scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk
-"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+"$APKSIGNER" verify --print-certs \
   app/build/outputs/apk/release/app-release.apk
 ```
 
-Expected output artifact: `app/build/outputs/apk/release/app-release.apk`.
+Expected signed output artifact: `app/build/outputs/apk/release/app-release.apk`.
+
+If no signing credentials are configured, Gradle emits `app/build/outputs/apk/release/app-release-unsigned.apk`, which `apksigner` and `adb install` will reject.
 
 `scripts/verify-apk.sh` checks that:
 - `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, and store/GMS permissions are absent.
@@ -91,16 +94,17 @@ Or copy the APK to the phone and install it through the system package installer
 
 ## Same-key updates
 
-1. Keep using the exact same release keystore and key alias.
+1. Keep using the exact same release signing keystore and key alias.
 2. Increment `versionCode` (and update `versionName` as appropriate) in `app/build.gradle.kts`.
 3. Rebuild and verify the signed release APK:
    ```bash
    ./gradlew assembleRelease
    ./scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk
-   "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+   APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+   "$APKSIGNER" verify --print-certs \
      app/build/outputs/apk/release/app-release.apk
    ```
-4. Confirm the certificate SHA-256 digest matches the previous release.
+4. Confirm the signing certificate SHA-256 digest matches the previous release.
 5. Install over the existing app **without uninstalling**:
    ```bash
    adb install -r app/build/outputs/apk/release/app-release.apk
@@ -111,8 +115,9 @@ Saved cards, card order, tags, visibility settings, and theme preference remain 
 ## Offline, privacy, and recovery limitations
 
 - Geeb has no internet permission, backend, analytics, or cloud sync ([ADR-0001](adr/0001-offline-only.md)).
-- Payment details are encrypted with AES-256-GCM using per-card data encryption keys wrapped by an Android Keystore key requiring strong biometric or device credential authentication ([ADR-0002](adr/0002-device-bound-access.md)).
-- Backups and device transfers are excluded (`allowBackup="false"`, `backup_rules.xml`, and `data_extraction_rules.xml`). Uninstalling Geeb, replacing the phone, or losing the key requires re-entering cards.
+- Payment details are encrypted locally with AES-256-GCM and protected by an Android Keystore payment protection key that requires strong biometric or device credential authentication ([ADR-0002](adr/0002-device-bound-access.md)).
+- Backups and device transfers are excluded (`allowBackup="false"`, `backup_rules.xml`, and `data_extraction_rules.xml`). Uninstalling Geeb, replacing the phone, or losing the payment protection key requires re-entering cards.
 - Removing the secure screen lock can permanently invalidate the payment protection key.
+- Visible card front fields are readable by anyone holding the unlocked phone. During the 30-second return window, someone holding the unlocked phone may resume the active card.
 - Copying a payment value places it on the system clipboard marked sensitive with an independent 30-second cleanup attempt. Another app or keyboard may read it before cleanup, and Android may restrict background cleanup.
 - Use fictitious card data only for testing, demos, and verification.

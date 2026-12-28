@@ -30,31 +30,43 @@ fun resolveKeystoreFile(rawPath: String): File {
 val releaseStoreFileRaw = signingValue("GEEB_STORE_FILE", "storeFile")
 val releaseStorePassword = signingValue("GEEB_STORE_PASSWORD", "storePassword")
 val releaseKeyAlias = signingValue("GEEB_KEY_ALIAS", "keyAlias")
-val releaseKeyPassword = signingValue("GEEB_KEY_PASSWORD", "keyPassword") ?: releaseStorePassword
+val releaseKeyPasswordRaw = signingValue("GEEB_KEY_PASSWORD", "keyPassword")
+val releaseKeyPassword = releaseKeyPasswordRaw ?: releaseStorePassword
 
 val hasAnyReleaseSigningInput = listOf(
     releaseStoreFileRaw,
     releaseStorePassword,
     releaseKeyAlias,
-    signingValue("GEEB_KEY_PASSWORD", "keyPassword"),
+    releaseKeyPasswordRaw,
 ).any { it != null }
 
 val releaseStoreFile = releaseStoreFileRaw?.let(::resolveKeystoreFile)
-if (hasAnyReleaseSigningInput) {
+val releaseSigningError: String? = if (!hasAnyReleaseSigningInput) {
+    null
+} else {
     val missing = buildList {
         if (releaseStoreFile == null) add("GEEB_STORE_FILE / storeFile")
         if (releaseStorePassword == null) add("GEEB_STORE_PASSWORD / storePassword")
         if (releaseKeyAlias == null) add("GEEB_KEY_ALIAS / keyAlias")
     }
-    if (missing.isNotEmpty()) {
-        throw GradleException(
-            "Incomplete release signing configuration. Missing: ${missing.joinToString(", ")}.",
-        )
+    when {
+        missing.isNotEmpty() ->
+            "Incomplete release signing configuration. Missing: ${missing.joinToString(", ")}."
+        !releaseStoreFile!!.isFile ->
+            "Configured release keystore file does not exist: ${releaseStoreFile.path}"
+        else -> null
     }
-    if (!releaseStoreFile!!.isFile) {
-        throw GradleException(
-            "Configured release keystore file does not exist: ${releaseStoreFile.path}",
-        )
+}
+val hasValidReleaseSigning = hasAnyReleaseSigningInput && releaseSigningError == null
+
+if (releaseSigningError != null) {
+    val errorMessage = releaseSigningError
+    tasks.configureEach {
+        if (name == "preReleaseBuild") {
+            doFirst {
+                throw GradleException(errorMessage)
+            }
+        }
     }
 }
 
@@ -73,7 +85,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    if (hasAnyReleaseSigningInput) {
+    if (hasValidReleaseSigning) {
         signingConfigs {
             create("release") {
                 storeFile = releaseStoreFile
@@ -92,7 +104,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (hasAnyReleaseSigningInput) {
+            if (hasValidReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
