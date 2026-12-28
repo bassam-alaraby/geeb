@@ -196,26 +196,11 @@ class WalletRepository(
         val collidesWithOther = newKey != oldKey && existingTags.any { tagKey(it) == newKey }
         if (collidesWithOther) return RenameTagResult.DuplicateName
 
-        var changed = false
-        val updatedFronts = existingFronts.map { front ->
-            val replaced = normalizeTagList(
-                rawTags = front.tags.map { tag ->
-                    if (tagKey(tag) == oldKey) {
-                        if (tag != normalizedNew) changed = true
-                        normalizedNew
-                    } else {
-                        tag
-                    }
-                },
+        val (changed, updatedFronts) = mutateFrontTags(existingFronts) { tags ->
+            normalizeTagList(
+                rawTags = tags.map { tag -> if (tagKey(tag) == oldKey) normalizedNew else tag },
             )
-            if (replaced != front.tags) {
-                changed = true
-                front.copy(tags = replaced)
-            } else {
-                front
-            }
         }
-
         if (changed) {
             writeFrontsAtomically(updatedFronts)
         }
@@ -234,21 +219,29 @@ class WalletRepository(
         val targetKey = tagKey(tagName)
         if (targetKey.isEmpty()) return false
 
-        val existingFronts = loadFronts()
+        val (changed, updatedFronts) = mutateFrontTags(loadFronts()) { tags ->
+            tags.filterNot { tagKey(it) == targetKey }
+        }
+        if (!changed) return false
+        writeFrontsAtomically(updatedFronts)
+        return true
+    }
+
+    private fun mutateFrontTags(
+        fronts: List<CardFront>,
+        transform: (List<String>) -> List<String>,
+    ): Pair<Boolean, List<CardFront>> {
         var changed = false
-        val updatedFronts = existingFronts.map { front ->
-            val filtered = front.tags.filterNot { tagKey(it) == targetKey }
-            if (filtered.size != front.tags.size) {
+        val updated = fronts.map { front ->
+            val nextTags = transform(front.tags)
+            if (nextTags != front.tags) {
                 changed = true
-                front.copy(tags = filtered)
+                front.copy(tags = nextTags)
             } else {
                 front
             }
         }
-
-        if (!changed) return false
-        writeFrontsAtomically(updatedFronts)
-        return true
+        return changed to updated
     }
 
     private fun writeFrontsAtomically(updatedFronts: List<CardFront>) {

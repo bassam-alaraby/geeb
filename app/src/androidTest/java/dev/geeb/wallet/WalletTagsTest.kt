@@ -177,7 +177,8 @@ class WalletTagsTest {
             composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
             composeRule.onNodeWithTag("card_front_$untaggedId").assertIsDisplayed()
 
-            // Keep Travel selected, open Settings, rename Debit -> Checking (after checking validation).
+            // Select Debit filter, open Settings, rename Debit -> Checking (after checking validation).
+            composeRule.onNodeWithTag("tag_filter_debit").performClick()
             composeRule.onNodeWithTag("settings_button").performClick()
             composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
@@ -196,9 +197,8 @@ class WalletTagsTest {
             composeRule.onNodeWithTag("settings_tag_row_checking").assertIsDisplayed()
             composeRule.onAllNodesWithTag("settings_tag_row_debit").assertCountEquals(0)
 
-            // Return to wallet and verify renamed tag appears on fronts and filter bar.
+            // Return to wallet: active filter stays applied under the renamed tag Checking.
             composeRule.onNodeWithTag("settings_back").performClick()
-            composeRule.onNodeWithTag("tag_filter_checking").performClick()
             composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
             composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
             composeRule.onAllNodesWithTag("card_front_$untaggedId").assertCountEquals(0)
@@ -238,13 +238,23 @@ class WalletTagsTest {
             assertCardDescriptionContains(prepaidId, "Prepaid")
             assertCardDescriptionExcludes(prepaidId, "Checking", "Debit")
 
-            // Simulate final cold restart after deletion.
+            // Simulate final cold restart after deletion and re-verify UI from persisted fronts.
             activeRepo = WalletRepository(storageDir, frontCipher, paymentProtector)
             val afterDeleteReload = activeRepo.loadFronts()
             assertEquals(3, afterDeleteReload.size)
             assertEquals(listOf("Travel"), afterDeleteReload[0].tags)
             assertEquals(listOf("Prepaid"), afterDeleteReload[1].tags)
             assertEquals(emptyList<String>(), afterDeleteReload[2].tags)
+            composeRule.runOnIdle { cards = afterDeleteReload }
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithTag("tag_filter_checking").assertCountEquals(0)
+            composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_front_$untaggedId").assertIsDisplayed()
+            assertCardDescriptionContains(travelId, "Travel")
+            assertCardDescriptionContains(prepaidId, "Prepaid")
+            assertCardDescriptionExcludes(travelId, "Checking", "Debit")
+            assertCardDescriptionExcludes(prepaidId, "Checking", "Debit")
             assertEquals(0, paymentDecryptAccessCount)
             composeRule.assertNoPaymentLeak(*forbiddenDigits)
         } finally {
@@ -252,35 +262,30 @@ class WalletTagsTest {
         }
     }
 
-    private fun assertPreviewContains(vararg expectedTags: String) {
-        val description = composeRule.onNodeWithTag("add_card_preview")
-            .performScrollTo()
-            .fetchSemanticsNode()
+    private fun contentDescriptionOf(testTag: String, scrollTo: Boolean = false): String {
+        val node = composeRule.onNodeWithTag(testTag).let { if (scrollTo) it.performScrollTo() else it }
+        return node.fetchSemanticsNode()
             .config.getOrNull(SemanticsProperties.ContentDescription)
             ?.joinToString(" ")
             .orEmpty()
+    }
+
+    private fun assertPreviewContains(vararg expectedTags: String) {
+        val description = contentDescriptionOf("add_card_preview", scrollTo = true)
         expectedTags.forEach { tag ->
             assertTrue("Expected preview to contain tag '$tag', got '$description'", description.contains(tag))
         }
     }
 
     private fun assertCardDescriptionContains(cardId: String, vararg expectedTags: String) {
-        val description = composeRule.onNodeWithTag("card_front_$cardId")
-            .fetchSemanticsNode()
-            .config.getOrNull(SemanticsProperties.ContentDescription)
-            ?.joinToString(" ")
-            .orEmpty()
+        val description = contentDescriptionOf("card_front_$cardId")
         expectedTags.forEach { tag ->
             assertTrue("Expected card $cardId description to contain '$tag', got '$description'", description.contains(tag))
         }
     }
 
     private fun assertCardDescriptionExcludes(cardId: String, vararg forbiddenTags: String) {
-        val description = composeRule.onNodeWithTag("card_front_$cardId")
-            .fetchSemanticsNode()
-            .config.getOrNull(SemanticsProperties.ContentDescription)
-            ?.joinToString(" ")
-            .orEmpty()
+        val description = contentDescriptionOf("card_front_$cardId")
         forbiddenTags.forEach { tag ->
             assertFalse("Expected card $cardId description to exclude '$tag', got '$description'", description.contains(tag))
         }

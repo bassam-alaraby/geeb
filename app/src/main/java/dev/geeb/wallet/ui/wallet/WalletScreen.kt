@@ -270,9 +270,10 @@ fun WalletScreen(
             ownerCards = ownerCards,
             onRenameTag = { oldName, newName ->
                 val result = onRenameTag(oldName, newName)
+                val activeTag = selectedTag
                 if (result is RenameTagResult.Renamed &&
-                    selectedTag != null &&
-                    tagKey(selectedTag!!) == tagKey(result.oldName)
+                    activeTag != null &&
+                    tagKey(activeTag) == tagKey(result.oldName)
                 ) {
                     selectedTag = result.newName
                 }
@@ -280,10 +281,8 @@ fun WalletScreen(
             },
             onDeleteTag = { tagName ->
                 val deleted = onDeleteTag(tagName)
-                if (deleted &&
-                    selectedTag != null &&
-                    tagKey(selectedTag!!) == tagKey(tagName)
-                ) {
+                val activeTag = selectedTag
+                if (deleted && activeTag != null && tagKey(activeTag) == tagKey(tagName)) {
                     selectedTag = null
                 }
                 deleted
@@ -410,53 +409,27 @@ fun WalletScreen(
                         )
                     }
 
-                    if (visibleCards.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 32.dp)
-                                .testTag("tag_filter_empty_state"),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.tag_filter_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            TextButton(
-                                onClick = { selectedTag = null },
-                                modifier = Modifier.testTag("tag_filter_clear_button"),
-                            ) {
-                                Text(text = stringResource(R.string.action_clear_tag_filter))
-                            }
-                        }
-                    } else {
-                        CardStack(
-                            cards = visibleCards,
-                            visibility = visibility,
-                            activeCardId = inspection?.cardId,
-                            stackTransitionProgress = progress,
-                            onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
-                            onCardTap = { card ->
-                                if (inspection == null) {
-                                    if (!isDemoMode) {
-                                        revealController.openCard(card.id)
-                                    }
-                                    inspection = CardInspectionState(
-                                        cardId = card.id,
-                                        startSlotRect = slotRectsInRoot[card.id],
-                                    )
+                    CardStack(
+                        cards = visibleCards,
+                        visibility = visibility,
+                        activeCardId = inspection?.cardId,
+                        stackTransitionProgress = progress,
+                        onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
+                        onCardTap = { card ->
+                            if (inspection == null) {
+                                if (!isDemoMode) {
+                                    revealController.openCard(card.id)
                                 }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                        )
-                    }
+                                inspection = CardInspectionState(
+                                    cardId = card.id,
+                                    startSlotRect = slotRectsInRoot[card.id],
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
                 }
             }
 

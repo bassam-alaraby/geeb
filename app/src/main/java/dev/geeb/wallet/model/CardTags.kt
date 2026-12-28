@@ -16,6 +16,17 @@ fun normalizeTagName(raw: String): String =
 fun tagKey(raw: String): String =
     normalizeTagName(raw).lowercase(Locale.ROOT)
 
+private fun canonicalTagMap(tags: Iterable<String>): LinkedHashMap<String, String> {
+    val map = LinkedHashMap<String, String>()
+    for (tag in tags) {
+        val normalized = normalizeTagName(tag)
+        if (normalized.isNotEmpty()) {
+            map.putIfAbsent(tagKey(normalized), normalized)
+        }
+    }
+    return map
+}
+
 /**
  * Normalizes tag names, drops blanks, reuses canonical casing from [existingTags],
  * and removes case-insensitive duplicates while preserving order.
@@ -24,13 +35,7 @@ fun normalizeTagList(
     rawTags: List<String>,
     existingTags: Collection<String> = emptyList(),
 ): List<String> {
-    val canonicalByKey = LinkedHashMap<String, String>()
-    for (existing in existingTags) {
-        val normalized = normalizeTagName(existing)
-        if (normalized.isNotEmpty()) {
-            canonicalByKey.putIfAbsent(tagKey(normalized), normalized)
-        }
-    }
+    val canonicalByKey = canonicalTagMap(existingTags)
 
     val result = mutableListOf<String>()
     val seenKeys = mutableSetOf<String>()
@@ -47,18 +52,8 @@ fun normalizeTagList(
 /**
  * Returns distinct tags across [cards] (deduplicated ignoring case), sorted alphabetically ignoring case.
  */
-fun collectUniqueTags(cards: List<CardFront>): List<String> {
-    val unique = LinkedHashMap<String, String>()
-    for (card in cards) {
-        for (tag in card.tags) {
-            val normalized = normalizeTagName(tag)
-            if (normalized.isNotEmpty()) {
-                unique.putIfAbsent(tagKey(normalized), normalized)
-            }
-        }
-    }
-    return unique.values.sortedBy { it.lowercase(Locale.ROOT) }
-}
+fun collectUniqueTags(cards: List<CardFront>): List<String> =
+    canonicalTagMap(cards.flatMap { it.tags }).values.sortedBy { it.lowercase(Locale.ROOT) }
 
 /**
  * Counts how many cards carry [tagName] (case-insensitive).

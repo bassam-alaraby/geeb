@@ -37,6 +37,12 @@ import dev.geeb.wallet.model.collectUniqueTags
 import dev.geeb.wallet.model.countCardsWithTag
 import dev.geeb.wallet.model.tagKey
 
+private data class RenameDialogState(
+    val target: String,
+    val draft: String,
+    val errorRes: Int? = null,
+)
+
 /**
  * Wallet settings screen. Currently hosts shared tag management (rename and delete)
  * without touching encrypted payment details.
@@ -50,9 +56,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val tags = remember(ownerCards) { collectUniqueTags(ownerCards) }
-    var renameTarget by remember { mutableStateOf<String?>(null) }
-    var renameDraft by remember { mutableStateOf("") }
-    var renameErrorRes by remember { mutableStateOf<Int?>(null) }
+    var renameDialog by remember { mutableStateOf<RenameDialogState?>(null) }
     var deleteTarget by remember { mutableStateOf<String?>(null) }
     var actionErrorRes by remember { mutableStateOf<Int?>(null) }
 
@@ -179,9 +183,7 @@ fun SettingsScreen(
                                         TextButton(
                                             onClick = {
                                                 actionErrorRes = null
-                                                renameTarget = tag
-                                                renameDraft = tag
-                                                renameErrorRes = null
+                                                renameDialog = RenameDialogState(target = tag, draft = tag)
                                             },
                                             modifier = Modifier.testTag("rename_tag_$key"),
                                         ) {
@@ -215,26 +217,22 @@ fun SettingsScreen(
         }
     }
 
-    renameTarget?.let { currentTag ->
+    renameDialog?.let { dialog ->
         AlertDialog(
-            onDismissRequest = {
-                renameTarget = null
-                renameErrorRes = null
-            },
+            onDismissRequest = { renameDialog = null },
             title = {
                 Text(text = stringResource(R.string.rename_tag_dialog_title))
             },
             text = {
                 OutlinedTextField(
-                    value = renameDraft,
-                    onValueChange = {
-                        renameDraft = it
-                        renameErrorRes = null
+                    value = dialog.draft,
+                    onValueChange = { value ->
+                        renameDialog = dialog.copy(draft = value, errorRes = null)
                     },
                     label = { Text(stringResource(R.string.rename_tag_field_label)) },
                     singleLine = true,
-                    isError = renameErrorRes != null,
-                    supportingText = renameErrorRes?.let { errorRes ->
+                    isError = dialog.errorRes != null,
+                    supportingText = dialog.errorRes?.let { errorRes ->
                         { Text(stringResource(errorRes)) }
                     },
                     modifier = Modifier
@@ -246,28 +244,16 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         val result = try {
-                            onRenameTag(currentTag, renameDraft)
+                            onRenameTag(dialog.target, dialog.draft)
                         } catch (_: Throwable) {
-                            renameErrorRes = R.string.error_tag_save_failed
+                            renameDialog = dialog.copy(errorRes = R.string.error_tag_save_failed)
                             return@TextButton
                         }
-                        when (result) {
-                            is RenameTagResult.Renamed -> {
-                                renameTarget = null
-                                renameErrorRes = null
-                            }
-
-                            RenameTagResult.InvalidName -> {
-                                renameErrorRes = R.string.error_tag_name_required
-                            }
-
-                            RenameTagResult.DuplicateName -> {
-                                renameErrorRes = R.string.error_tag_name_duplicate
-                            }
-
-                            RenameTagResult.NotFound -> {
-                                renameErrorRes = R.string.error_tag_missing
-                            }
+                        renameDialog = when (result) {
+                            is RenameTagResult.Renamed -> null
+                            RenameTagResult.InvalidName -> dialog.copy(errorRes = R.string.error_tag_name_required)
+                            RenameTagResult.DuplicateName -> dialog.copy(errorRes = R.string.error_tag_name_duplicate)
+                            RenameTagResult.NotFound -> dialog.copy(errorRes = R.string.error_tag_missing)
                         }
                     },
                     modifier = Modifier.testTag("rename_tag_confirm"),
@@ -277,10 +263,7 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        renameTarget = null
-                        renameErrorRes = null
-                    },
+                    onClick = { renameDialog = null },
                     modifier = Modifier.testTag("rename_tag_cancel"),
                 ) {
                     Text(text = stringResource(R.string.action_cancel))

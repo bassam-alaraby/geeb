@@ -128,13 +128,15 @@ fun AddCardScreen(
 
     val formattedExpiryInput = formatExpiryInput(expiryDigits)
     val suggestedNetwork = detectCardNetwork(numberDigits)
-
-    fun submit() {
-        saveErrorRes = null
-        val tagsToSave = normalizeTagList(
+    val effectiveTags = remember(selectedTags, tagDraft, availableTagOptions) {
+        normalizeTagList(
             rawTags = if (tagDraft.isNotBlank()) selectedTags + tagDraft else selectedTags,
             existingTags = availableTagOptions,
         )
+    }
+
+    fun submit() {
+        saveErrorRes = null
         val result = validateNewCardInput(
             rawLabel = label,
             rawNumber = numberDigits,
@@ -142,7 +144,7 @@ fun AddCardScreen(
             rawCardholderName = cardholderName,
             rawCvv = cvvDigits,
             network = selectedNetwork,
-            rawTags = tagsToSave,
+            rawTags = effectiveTags,
         )
         when (result) {
             is CardValidationResult.Invalid -> {
@@ -180,7 +182,7 @@ fun AddCardScreen(
         label = label.trim().ifEmpty { stringResource(R.string.add_card_preview_fallback) },
         network = selectedNetwork,
         colorArgb = DEFAULT_CARD_COLOR_ARGB,
-        tags = selectedTags,
+        tags = effectiveTags,
     )
 
     Surface(
