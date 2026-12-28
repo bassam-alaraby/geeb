@@ -93,9 +93,9 @@ class WalletSaveAndRevealTest {
 
         // Submitting empty form shows validation errors without saving.
         composeRule.onNodeWithTag("add_card_save").performClick()
-        composeRule.onNodeWithText("Enter a card label.").assertIsDisplayed()
-        composeRule.onNodeWithText("Enter 12 to 19 digits.").assertIsDisplayed()
-        composeRule.onNodeWithText("Enter a valid MM/YY date.").assertIsDisplayed()
+        composeRule.onNodeWithText("Enter a card label.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Enter 12 to 19 digits.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Enter a valid MM/YY date.").performScrollTo().assertIsDisplayed()
 
         // Save first fictitious card.
         composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Travel card")
@@ -212,7 +212,7 @@ class WalletSaveAndRevealTest {
             composeRule.onNodeWithTag("input_card_cvv").performScrollTo().performTextInput("12")
             Espresso.closeSoftKeyboard()
             composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
-            composeRule.onNodeWithText("Enter 3 or 4 digits, or leave blank.").assertIsDisplayed()
+            composeRule.onNodeWithText("Enter 3 or 4 digits, or leave blank.").performScrollTo().assertIsDisplayed()
             assertTrue(cards.isEmpty())
 
             // Close and reopen to confirm ephemeral fields reset cleanly.

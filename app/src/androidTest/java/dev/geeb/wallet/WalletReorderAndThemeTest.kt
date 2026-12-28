@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -173,8 +174,10 @@ class WalletReorderAndThemeTest {
             // UI reflects new order [second, third, first].
             assertVerticalOrder(second.id, third.id, first.id)
 
-            // Normal tap on a card still inspects it without authentication, and order survives return.
-            composeRule.onNodeWithTag("card_front_${third.id}").performClick()
+            // Normal tap on a card's visible peek strip still inspects it without authentication, and order survives return.
+            composeRule.onNodeWithTag("card_front_${third.id}").performTouchInput {
+                click(percentOffset(0.5f, 0.12f))
+            }
             composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
             assertEquals("Inspecting card front must not request authentication", 0, authRequestCount)
             Espresso.pressBack()
@@ -199,8 +202,12 @@ class WalletReorderAndThemeTest {
                 third.id to Triple("5078", "Salma Adel", "333"),
                 first.id to Triple("4000", "Nadia Mansour", "111"),
             )
-            for ((cardId, expected) in expectedBacks) {
-                composeRule.onNodeWithTag("card_front_$cardId").performClick()
+            for ((index, entry) in expectedBacks.withIndex()) {
+                val (cardId, expected) = entry
+                val peekOffsetY = if (index == expectedBacks.lastIndex) 0.5f else 0.12f
+                composeRule.onNodeWithTag("card_front_$cardId").performTouchInput {
+                    click(percentOffset(0.5f, peekOffsetY))
+                }
                 composeRule.onNodeWithTag("flip_card_button").performClick()
                 composeRule.waitForIdle()
                 val backStrings = collectSemanticsStrings(
@@ -251,8 +258,10 @@ class WalletReorderAndThemeTest {
         assertEquals(0, authCalls)
         assertTrue(composeRule.onAllNodesWithTag("centered_card_front").fetchSemanticsNodes().isEmpty())
 
-        // Subsequent normal tap still opens the card front without auth.
-        composeRule.onNodeWithTag("card_front_${first.id}").performClick()
+        // Subsequent normal tap on the visible peek strip still opens the card front without auth.
+        composeRule.onNodeWithTag("card_front_${first.id}").performTouchInput {
+            click(percentOffset(0.5f, 0.12f))
+        }
         composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
         assertEquals(0, authCalls)
     }

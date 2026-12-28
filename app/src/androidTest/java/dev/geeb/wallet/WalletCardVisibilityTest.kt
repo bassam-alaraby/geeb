@@ -273,8 +273,8 @@ class WalletCardVisibilityTest {
             composeRule.assertNoPaymentLeak(*forbidden)
 
             composeRule.onNodeWithTag("flip_card_button").performClick()
-            composeRule.onNodeWithTag("card_back_cardholder_name").assertIsDisplayed()
-            composeRule.onNodeWithTag("card_back_expired_badge").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_back_cardholder_name", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("card_back_expired_badge", useUnmergedTree = true).assertIsDisplayed()
             closeCenteredCard()
 
             // 5. Re-enabling Cardholder Name restores the preserved name on the front.
@@ -338,8 +338,8 @@ class WalletCardVisibilityTest {
             composeRule.mainClock.advanceTimeBy(80L)
             composeRule.assertNoPaymentLeak(*forbidden)
             composeRule.mainClock.advanceTimeBy(400L)
-            composeRule.onNodeWithTag("card_back_cardholder_name").assertIsDisplayed()
-            composeRule.onNodeWithTag("card_back_expired_badge").assertIsDisplayed()
+            composeRule.onNodeWithTag("card_back_cardholder_name", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("card_back_expired_badge", useUnmergedTree = true).assertIsDisplayed()
         } finally {
             composeRule.mainClock.autoAdvance = true
             storageDir.deleteRecursively()
@@ -347,8 +347,9 @@ class WalletCardVisibilityTest {
     }
 
     private fun openCard(cardId: String) {
+        // Click the visible top peek strip so overlapped cards are hit accurately.
         composeRule.onNodeWithTag("card_front_$cardId").performTouchInput {
-            click(percentOffset(0.5f, 0.5f))
+            click(percentOffset(0.5f, 0.12f))
         }
         composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
     }
