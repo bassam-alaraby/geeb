@@ -8,6 +8,7 @@ import dev.geeb.wallet.model.collectUniqueTags
 import dev.geeb.wallet.model.filterCardsByTag
 import dev.geeb.wallet.model.normalizeTagList
 import dev.geeb.wallet.model.normalizeTagName
+import dev.geeb.wallet.model.parseTagDraft
 import dev.geeb.wallet.model.validateNewCardInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,5 +79,28 @@ class CardTagsTest {
             rawTags = listOf("  Debit ", "Travel", "debit", " "),
         ) as CardValidationResult.Valid
         assertEquals(listOf("Debit", "Travel"), multipleTags.input.tags)
+    }
+
+    @Test
+    fun parseTagDraftSplitsNormalizesDeduplicatesAndDropsBlanks() {
+        assertEquals(listOf("Debit"), parseTagDraft("Debit"))
+        assertEquals(
+            listOf("Debit", "Prepaid", "Travel"),
+            parseTagDraft("Debit, Prepaid, Travel"),
+        )
+        assertEquals(
+            listOf("Debit", "Online Shopping", "Travel"),
+            parseTagDraft("  Debit , ,  Online   Shopping , ,Travel, "),
+        )
+        assertEquals(
+            listOf("Debit", "Travel Card", "Prepaid"),
+            parseTagDraft(
+                raw = "debit, DEBIT, travel   card, Prepaid, TRAVEL CARD",
+                existingTags = listOf("Debit", "Travel Card"),
+            ),
+        )
+        assertEquals(emptyList<String>(), parseTagDraft(""))
+        assertEquals(emptyList<String>(), parseTagDraft("   \t  "))
+        assertEquals(emptyList<String>(), parseTagDraft(", , ,"))
     }
 }

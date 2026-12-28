@@ -7,6 +7,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -257,6 +260,71 @@ class WalletTagsTest {
             assertCardDescriptionExcludes(prepaidId, "Checking", "Debit")
             assertEquals(0, paymentDecryptAccessCount)
             composeRule.assertNoPaymentLeak(*forbiddenDigits)
+        } finally {
+            storageDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun commaSeparatedTagDraftCreatesIndividualChipsAndSavesSeparateTags() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storageDir = File(context.cacheDir, "wallet-tags-comma-ui-${UUID.randomUUID()}")
+        val repo = WalletRepository(storageDir, InMemoryFrontCipher(), InMemoryPaymentKeyProtector())
+        var cards by mutableStateOf<List<CardFront>>(emptyList())
+        val controller = RevealSessionController()
+
+        try {
+            composeRule.setContent {
+                GeebTheme {
+                    WalletScreen(
+                        ownerCards = cards,
+                        demoCards = DemoCards.entries,
+                        revealController = controller,
+                        onAddCard = { input ->
+                            repo.saveCard(input)
+                            cards = repo.loadFronts()
+                        },
+                        onRequestFlipCard = { /* Front browsing and tag creation only. */ },
+                    )
+                }
+            }
+
+            // 1. Enter comma-only draft (Add stays disabled), then comma-separated tags and tap Add.
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Comma Card")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789010")
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("0829")
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextInput(" , , ")
+            composeRule.onNodeWithTag("add_tag_button").performScrollTo().assertIsNotEnabled()
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextClearance()
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo().performTextInput("Debit, Prepaid, Travel")
+            composeRule.onNodeWithTag("add_tag_button").performScrollTo().assertIsEnabled().performClick()
+
+            composeRule.onNodeWithTag("card_tag_chip_debit").performScrollTo().assertIsDisplayed().assertIsSelected()
+            composeRule.onNodeWithTag("card_tag_chip_prepaid").performScrollTo().assertIsDisplayed().assertIsSelected()
+            composeRule.onNodeWithTag("card_tag_chip_travel").performScrollTo().assertIsDisplayed().assertIsSelected()
+            assertPreviewContains("Debit", "Prepaid", "Travel")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
+
+            // 2. Save comma-separated tags directly without tapping Add (reusing canonical casing).
+            composeRule.onNodeWithTag("add_card_fab").performClick()
+            composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Direct Save Card")
+            composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("5078030000009020")
+            composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("0929")
+            composeRule.onNodeWithTag("input_card_tag").performScrollTo()
+                .performTextInput("  debit , , Online   Shopping , TRAVEL, ")
+            assertPreviewContains("Debit", "Online Shopping", "Travel")
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
+
+            val saved = repo.loadFronts()
+            assertEquals(2, saved.size)
+            assertEquals(listOf("Debit", "Prepaid", "Travel"), saved[0].tags)
+            assertEquals(listOf("Debit", "Online Shopping", "Travel"), saved[1].tags)
+
+            assertCardDescriptionContains(saved[0].id, "Debit", "Prepaid", "Travel")
+            assertCardDescriptionContains(saved[1].id, "Debit", "Online Shopping", "Travel")
         } finally {
             storageDir.deleteRecursively()
         }

@@ -60,7 +60,7 @@ import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
 import dev.geeb.wallet.model.NewCardInput
 import dev.geeb.wallet.model.detectCardNetwork
 import dev.geeb.wallet.model.normalizeTagList
-import dev.geeb.wallet.model.normalizeTagName
+import dev.geeb.wallet.model.parseTagDraft
 import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.model.validateNewCardInput
 import dev.geeb.wallet.ui.components.CardFrontView
@@ -111,6 +111,9 @@ fun AddCardScreen(
     val availableTagOptions = remember(existingTags, createdTags) {
         normalizeTagList(existingTags + createdTags)
     }
+    val parsedDraftTags = remember(tagDraft, availableTagOptions) {
+        parseTagDraft(tagDraft, existingTags = availableTagOptions)
+    }
 
     fun toggleTag(tag: String) {
         val key = tagKey(tag)
@@ -123,27 +126,25 @@ fun AddCardScreen(
     }
 
     fun addDraftTag() {
-        val normalized = normalizeTagName(tagDraft)
-        if (normalized.isEmpty()) {
+        if (parsedDraftTags.isEmpty()) {
             tagDraft = ""
             return
         }
-        val key = tagKey(normalized)
-        val canonical = availableTagOptions.firstOrNull { tagKey(it) == key } ?: normalized
-        if (availableTagOptions.none { tagKey(it) == key }) {
-            createdTags = normalizeTagList(createdTags + canonical, existingTags = existingTags)
+        val nextAvailable = normalizeTagList(availableTagOptions + parsedDraftTags)
+        val existingKeys = availableTagOptions.mapTo(mutableSetOf(), ::tagKey)
+        val newTags = parsedDraftTags.filter { tagKey(it) !in existingKeys }
+        if (newTags.isNotEmpty()) {
+            createdTags = normalizeTagList(createdTags + newTags, existingTags = existingTags)
         }
-        if (selectedTags.none { tagKey(it) == key }) {
-            selectedTags = normalizeTagList(selectedTags + canonical, existingTags = availableTagOptions)
-        }
+        selectedTags = normalizeTagList(selectedTags + parsedDraftTags, existingTags = nextAvailable)
         tagDraft = ""
     }
 
     val formattedExpiryInput = formatExpiryInput(expiryDigits)
     val suggestedNetwork = detectCardNetwork(numberDigits)
-    val effectiveTags = remember(selectedTags, tagDraft, availableTagOptions) {
+    val effectiveTags = remember(selectedTags, parsedDraftTags, availableTagOptions) {
         normalizeTagList(
-            rawTags = if (tagDraft.isNotBlank()) selectedTags + tagDraft else selectedTags,
+            rawTags = selectedTags + parsedDraftTags,
             existingTags = availableTagOptions,
         )
     }
@@ -476,7 +477,7 @@ fun AddCardScreen(
                         )
                         OutlinedButton(
                             onClick = ::addDraftTag,
-                            enabled = tagDraft.isNotBlank(),
+                            enabled = parsedDraftTags.isNotEmpty(),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
                             modifier = Modifier
                                 .padding(top = 8.dp)

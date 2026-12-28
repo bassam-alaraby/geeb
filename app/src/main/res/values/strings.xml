@@ -98,7 +98,7 @@
     <!-- Tags and Settings (#10) -->
     <string name="field_tags">Tags (optional)</string>
     <string name="field_tags_placeholder">Debit, Prepaid, Travel</string>
-    <string name="field_tags_helper">Use tags for card type or purpose. Keep sensitive details out of tags.</string>
+    <string name="field_tags_helper">Separate multiple tags with commas. Keep sensitive details out of tags.</string>
     <string name="action_add_tag">Add</string>
     <string name="tag_filter_all">All</string>
     <string name="action_settings">Settings</string>

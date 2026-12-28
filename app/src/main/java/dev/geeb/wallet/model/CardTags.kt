@@ -50,6 +50,19 @@ fun normalizeTagList(
 }
 
 /**
+ * Splits a comma-separated tag draft into normalized, deduplicated tags,
+ * dropping blank entries and reusing canonical casing from [existingTags].
+ */
+fun parseTagDraft(
+    raw: String,
+    existingTags: Collection<String> = emptyList(),
+): List<String> =
+    normalizeTagList(
+        rawTags = raw.split(','),
+        existingTags = existingTags,
+    )
+
+/**
  * Returns distinct tags across [cards] (deduplicated ignoring case), sorted alphabetically ignoring case.
  */
 fun collectUniqueTags(cards: List<CardFront>): List<String> =
