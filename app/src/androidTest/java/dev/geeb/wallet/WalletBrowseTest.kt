@@ -68,7 +68,7 @@ class WalletBrowseTest {
         composeRule.mainClock.autoAdvance = true
 
         composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
-        composeRule.onNodeWithText("Press Back to return to the wallet").assertIsDisplayed()
+        composeRule.onNodeWithText("Tap outside or press Back to return to the wallet").assertIsDisplayed()
         assertNoTextInTree("Sample Holder")
         assertNoSensitiveFrontContent()
 

@@ -187,10 +187,21 @@ fun AddCardScreen(
                     },
                     label = { Text(stringResource(R.string.field_card_number)) },
                     isError = CardValidationError.NUMBER_INVALID in validationErrors,
-                    supportingText = if (CardValidationError.NUMBER_INVALID in validationErrors) {
-                        { Text(stringResource(R.string.error_number_invalid)) }
-                    } else {
-                        null
+                    supportingText = {
+                        when {
+                            CardValidationError.NUMBER_INVALID in validationErrors -> {
+                                Text(stringResource(R.string.error_number_invalid))
+                            }
+                            numberDigits.isEmpty() -> {
+                                Text(stringResource(R.string.field_card_number_helper))
+                            }
+                            numberDigits.length >= MAX_NUMBER_DIGITS -> {
+                                Text(stringResource(R.string.field_card_number_max, numberDigits.length))
+                            }
+                            else -> {
+                                Text(stringResource(R.string.field_card_number_count, numberDigits.length))
+                            }
+                        }
                     },
                     singleLine = true,
                     visualTransformation = CardNumberGroupingTransformation,

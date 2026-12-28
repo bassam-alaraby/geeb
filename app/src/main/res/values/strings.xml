@@ -7,9 +7,9 @@
     <string name="demo_badge">Demo</string>
     <string name="demo_notice">Fictitious sample cards. Your wallet stays empty.</string>
     <string name="action_exit_demo">Exit demo</string>
-    <string name="centered_card_hint">Press Back to return to the wallet</string>
-    <string name="centered_card_state_description">Centered card front. Press Back to return to the wallet.</string>
-    <string name="revealed_card_state_description">Card back unlocked. Press Back to lock and return to the wallet.</string>
+    <string name="centered_card_hint">Tap outside or press Back to return to the wallet</string>
+    <string name="centered_card_state_description">Centered card front. Tap outside or press Back to return to the wallet.</string>
+    <string name="revealed_card_state_description">Card back unlocked. Tap outside or press Back to lock and return to the wallet.</string>
     <string name="card_accessibility_tags">Tags: %1$s</string>
     <string name="card_accessibility_action_inspect">Inspect card front</string>
     <string name="scrim_close_description">Return to wallet stack</string>
@@ -24,6 +24,9 @@
     <string name="field_card_label">Card label</string>
     <string name="field_card_label_placeholder">Travel card</string>
     <string name="field_card_number">Card number</string>
+    <string name="field_card_number_helper">12–19 digits</string>
+    <string name="field_card_number_count">%1$d digits (12–19)</string>
+    <string name="field_card_number_max">%1$d digits (max)</string>
     <string name="field_expiry_date">Expiry date (MM/YY)</string>
     <string name="field_expiry_placeholder">MM/YY</string>
     <string name="add_card_security_note">Encrypted locally on this device. Works offline.</string>
