@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +48,7 @@ import dev.geeb.wallet.model.CardNetwork
 
 const val CARD_ASPECT_RATIO = 1.586f
 val CardCornerRadius = 18.dp
+val CardColorArgbSemanticsKey = SemanticsPropertyKey<Long>("CardColorArgb")
 
 /**
  * Renders only non-sensitive card front fields using a generic layout without bank artwork.
@@ -82,6 +84,7 @@ fun CardFrontView(
             .padding(horizontal = 20.dp, vertical = 18.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = accessibleDescription
+                this[CardColorArgbSemanticsKey] = normalizeCardColorArgb(card.colorArgb)
             },
     ) {
         Column(
@@ -117,6 +120,7 @@ fun CardFrontView(
                     GenericNetworkMark(
                         network = card.network,
                         tint = contentColor,
+                        mutedTint = mutedContentColor,
                         modifier = Modifier.testTag("card_front_network"),
                     )
                 }
@@ -253,6 +257,7 @@ private fun GenericCardChip(
 private fun GenericNetworkMark(
     network: CardNetwork,
     tint: Color,
+    mutedTint: Color,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -402,7 +407,7 @@ private fun GenericNetworkMark(
                             fontWeight = FontWeight.Medium,
                             letterSpacing = 0.3.sp,
                         ),
-                        color = tint.copy(alpha = 0.78f),
+                        color = mutedTint,
                     )
                 }
             }
