@@ -59,9 +59,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -76,8 +78,10 @@ import dev.geeb.wallet.R
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
 import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.security.CardCopyField
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.security.RevealStatusNotice
+import dev.geeb.wallet.security.valueForCopy
 import dev.geeb.wallet.ui.components.CARD_ASPECT_RATIO
 import dev.geeb.wallet.ui.components.CardBackView
 import dev.geeb.wallet.ui.components.CardCornerRadius
@@ -88,10 +92,17 @@ import kotlin.math.roundToInt
 
 private const val TRANSITION_DURATION_MS = 260
 private const val FLIP_DURATION_MS = 320
+private const val COPY_CONFIRMATION_DURATION_MS = 2_500L
 private val HorizontalScreenPadding = 20.dp
 private val CardPeekHeight = 80.dp
 private val CenteredActionSpacing = 24.dp
 private val CenteredActionReservedHeight = 128.dp
+
+private data class CopyFeedbackState(
+    val field: CardCopyField? = null,
+    val failed: Boolean = false,
+    val version: Long = 0L,
+)
 
 private data class CardInspectionState(
     val cardId: String,
@@ -114,11 +125,13 @@ fun WalletScreen(
     onAddCard: ((NewCardInput) -> Unit)? = null,
     revealController: RevealSessionController = remember { RevealSessionController() },
     onRequestFlipCard: ((CardFront) -> Unit)? = null,
+    onCopyField: ((CardCopyField, String) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
     var isAddingCard by remember { mutableStateOf(false) }
     var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
+    var copyFeedback by remember { mutableStateOf<CopyFeedbackState?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val slotRectsInRoot = remember { mutableStateMapOf<String, Rect>() }
     val transition = remember { Animatable(0f) }
@@ -184,6 +197,19 @@ fun WalletScreen(
             }
             delay(remainingMs)
             revealController.checkInactivity()
+        }
+    }
+
+    LaunchedEffect(copyFeedback?.version) {
+        if (copyFeedback != null) {
+            delay(COPY_CONFIRMATION_DURATION_MS)
+            copyFeedback = null
+        }
+    }
+
+    LaunchedEffect(inspection?.cardId, revealState.isRevealed) {
+        if (inspection == null || !revealState.isRevealed) {
+            copyFeedback = null
         }
     }
 
@@ -429,9 +455,24 @@ fun WalletScreen(
                         },
                 ) {
                     if (activeCardRevealed && activeRevealedDetails != null) {
+                        val handleCopyField: ((CardCopyField) -> Unit)? = onCopyField?.let { copy ->
+                            { field ->
+                                val value = activeRevealedDetails.valueForCopy(field)
+                                if (value != null) {
+                                    revealController.recordUserInteraction()
+                                    val copied = copy(field, value)
+                                    copyFeedback = CopyFeedbackState(
+                                        field = if (copied) field else null,
+                                        failed = !copied,
+                                        version = (copyFeedback?.version ?: 0L) + 1L,
+                                    )
+                                }
+                            }
+                        }
                         CardBackView(
                             card = activeCard,
                             details = activeRevealedDetails,
+                            onCopyField = handleCopyField,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { rotationY = 180f },
@@ -488,6 +529,35 @@ fun WalletScreen(
                             }
                         }
 
+                        if (activeCardRevealed) {
+                            copyFeedback?.let { feedback ->
+                                val messageRes = if (feedback.failed) {
+                                    R.string.copy_failed
+                                } else {
+                                    feedback.field?.confirmedMessageRes()
+                                }
+                                if (messageRes != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.Black.copy(alpha = 0.72f),
+                                        modifier = Modifier
+                                            .testTag("copy_confirmation")
+                                            .semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            },
+                                    ) {
+                                        Text(
+                                            text = stringResource(messageRes),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color.White,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Text(
                             text = stringResource(R.string.centered_card_hint),
                             style = MaterialTheme.typography.bodyMedium,
@@ -499,6 +569,13 @@ fun WalletScreen(
             }
         }
     }
+}
+
+private fun CardCopyField.confirmedMessageRes(): Int = when (this) {
+    CardCopyField.NUMBER -> R.string.copy_confirmed_number
+    CardCopyField.EXPIRY -> R.string.copy_confirmed_expiry
+    CardCopyField.CARDHOLDER_NAME -> R.string.copy_confirmed_cardholder
+    CardCopyField.CVV -> R.string.copy_confirmed_cvv
 }
 
 private fun RevealStatusNotice.messageRes(): Int = when (this) {

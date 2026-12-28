@@ -1,7 +1,9 @@
 package dev.geeb.wallet.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,9 +22,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import dev.geeb.wallet.R
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardPaymentDetails
+import dev.geeb.wallet.security.CardCopyField
 
 /**
  * Displays decrypted card back payment details.
@@ -41,6 +53,7 @@ import dev.geeb.wallet.model.CardPaymentDetails
 fun CardBackView(
     card: CardFront,
     details: CardPaymentDetails,
+    onCopyField: ((CardCopyField) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = cardPaletteFor(card.colorArgb)
@@ -49,6 +62,7 @@ fun CardBackView(
     val borderColor = palette.borderColor
     val stripeColor = if (palette.isDarkCard) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.20f)
     val shape = RoundedCornerShape(CardCornerRadius)
+    val hapticFeedback = LocalHapticFeedback.current
 
     val formattedNumber = details.formattedNumber()
     val formattedExpiry = details.formattedExpiry()
@@ -71,6 +85,30 @@ fun CardBackView(
         }
     }.joinToString(separator = " ")
 
+    val copyNumberLabel = stringResource(R.string.copy_action_number)
+    val copyExpiryLabel = stringResource(R.string.copy_action_expiry)
+    val copyCardholderLabel = stringResource(R.string.copy_action_cardholder)
+    val copyCvvLabel = stringResource(R.string.copy_action_cvv)
+
+    fun Modifier.copyableField(
+        field: CardCopyField,
+        testTag: String,
+        actionLabel: String,
+    ): Modifier {
+        val callback = onCopyField ?: return this
+        return this
+            .clip(RoundedCornerShape(6.dp))
+            .testTag(testTag)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = actionLabel,
+            ) {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                callback(field)
+            }
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+    }
+
     Box(
         modifier = modifier
             .aspectRatio(CARD_ASPECT_RATIO)
@@ -78,7 +116,7 @@ fun CardBackView(
             .background(brush = palette.backgroundBrush)
             .border(width = 1.dp, color = borderColor, shape = shape)
             .testTag("revealed_card_back")
-            .semantics(mergeDescendants = true) {
+            .semantics {
                 contentDescription = accessibleDescription
             },
     ) {
@@ -105,12 +143,29 @@ fun CardBackView(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(R.string.card_back_number_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = mutedContentColor,
-                        )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .copyableField(
+                                field = CardCopyField.NUMBER,
+                                testTag = "copy_card_number",
+                                actionLabel = copyNumberLabel,
+                            ),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.card_back_number_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = mutedContentColor,
+                            )
+                            if (onCopyField != null) {
+                                CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                            }
+                        }
                         Text(
                             text = formattedNumber,
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -132,12 +187,27 @@ fun CardBackView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.card_back_expiry_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = mutedContentColor,
-                            )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.copyableField(
+                                field = CardCopyField.EXPIRY,
+                                testTag = "copy_card_expiry",
+                                actionLabel = copyExpiryLabel,
+                            ),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.card_back_expiry_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedContentColor,
+                                )
+                                if (onCopyField != null) {
+                                    CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                                }
+                            }
                             Text(
                                 text = formattedExpiry,
                                 style = MaterialTheme.typography.titleMedium.copy(
@@ -154,12 +224,25 @@ fun CardBackView(
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                                 horizontalAlignment = Alignment.End,
+                                modifier = Modifier.copyableField(
+                                    field = CardCopyField.CVV,
+                                    testTag = "copy_card_cvv",
+                                    actionLabel = copyCvvLabel,
+                                ),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.card_back_cvv_label),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = mutedContentColor,
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (onCopyField != null) {
+                                        CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.card_back_cvv_label),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedContentColor,
+                                    )
+                                }
                                 Text(
                                     text = cvv,
                                     style = MaterialTheme.typography.titleMedium.copy(
@@ -176,8 +259,14 @@ fun CardBackView(
 
                     if (cardholderName != null) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .copyableField(
+                                    field = CardCopyField.CARDHOLDER_NAME,
+                                    testTag = "copy_cardholder_name",
+                                    actionLabel = copyCardholderLabel,
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -197,10 +286,46 @@ fun CardBackView(
                                     .weight(1f)
                                     .testTag("card_back_cardholder_name"),
                             )
+                            if (onCopyField != null) {
+                                CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CopyGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(
+        modifier = modifier
+            .size(11.dp)
+            .clearAndSetSemantics {},
+    ) {
+        val stroke = 1.1.dp.toPx()
+        val radius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+        val sheetWidth = size.width * 0.62f
+        val sheetHeight = size.height * 0.66f
+        // Back sheet corner outline
+        drawRoundRect(
+            color = color.copy(alpha = color.alpha * 0.7f),
+            topLeft = Offset(0f, 0f),
+            size = Size(sheetWidth, sheetHeight),
+            cornerRadius = radius,
+            style = Stroke(width = stroke),
+        )
+        // Front sheet
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width - sheetWidth, size.height - sheetHeight),
+            size = Size(sheetWidth, sheetHeight),
+            cornerRadius = radius,
+            style = Stroke(width = stroke),
+        )
     }
 }

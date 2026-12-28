@@ -22,10 +22,14 @@ import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.security.AndroidBiometricCardAuthenticator
 import dev.geeb.wallet.security.AndroidKeystoreFrontCipher
 import dev.geeb.wallet.security.AndroidKeystorePaymentKeyProtector
+import dev.geeb.wallet.security.AndroidSecureClipboardBackend
 import dev.geeb.wallet.security.CardAuthenticator
+import dev.geeb.wallet.security.CardCopyField
 import dev.geeb.wallet.security.DeviceAuthResult
+import dev.geeb.wallet.security.MainLooperCleanupScheduler
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.security.RevealStatusNotice
+import dev.geeb.wallet.security.SecureClipboardController
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
 
@@ -33,6 +37,7 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var repository: WalletRepository
     private lateinit var authenticator: CardAuthenticator
+    private lateinit var clipboardController: SecureClipboardController
     private val revealController = RevealSessionController(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
@@ -59,6 +64,20 @@ class MainActivity : FragmentActivity() {
             paymentKeyProtector = AndroidKeystorePaymentKeyProtector(this),
         )
         authenticator = AndroidBiometricCardAuthenticator(this)
+        val appContext = applicationContext
+        clipboardController = SecureClipboardController(
+            backend = AndroidSecureClipboardBackend(appContext),
+            scheduler = MainLooperCleanupScheduler(),
+            labelProvider = { field ->
+                val resId = when (field) {
+                    CardCopyField.NUMBER -> R.string.card_back_number_label
+                    CardCopyField.EXPIRY -> R.string.card_back_expiry_label
+                    CardCopyField.CARDHOLDER_NAME -> R.string.card_back_cardholder_label
+                    CardCopyField.CVV -> R.string.card_back_cvv_label
+                }
+                appContext.getString(resId)
+            },
+        )
 
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         loadOwnerFronts()
@@ -75,6 +94,7 @@ class MainActivity : FragmentActivity() {
                     },
                     revealController = revealController,
                     onRequestFlipCard = ::requestFlipCard,
+                    onCopyField = { field, value -> clipboardController.copy(field, value) },
                 )
             }
         }

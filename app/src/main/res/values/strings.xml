@@ -69,4 +69,15 @@
     <string name="field_card_network_manual">Selected manually</string>
     <string name="field_card_network_helper">Optional. Choose manually if not detected.</string>
     <string name="card_network_mark_amex">AMEX</string>
+
+    <!-- Secure clipboard (#6) -->
+    <string name="copy_action_number">Copy card number</string>
+    <string name="copy_action_expiry">Copy expiry</string>
+    <string name="copy_action_cardholder">Copy cardholder name</string>
+    <string name="copy_action_cvv">Copy CVV</string>
+    <string name="copy_confirmed_number">Card number copied</string>
+    <string name="copy_confirmed_expiry">Expiry copied</string>
+    <string name="copy_confirmed_cardholder">Cardholder name copied</string>
+    <string name="copy_confirmed_cvv">CVV copied</string>
+    <string name="copy_failed">Could not copy to clipboard.</string>
 </resources>
