@@ -296,12 +296,107 @@ private fun GenericNetworkMark(
                 }
             }
 
-            else -> {
+            CardNetwork.AMERICAN_EXPRESS -> {
+                Box(
+                    modifier = Modifier
+                        .border(width = 1.dp, color = tint.copy(alpha = 0.65f), shape = RoundedCornerShape(4.dp))
+                        .background(color = tint.copy(alpha = 0.14f), shape = RoundedCornerShape(4.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.card_network_mark_amex),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = tint,
+                    )
+                }
+            }
+
+            CardNetwork.UNION_PAY -> {
+                Canvas(modifier = Modifier.size(width = 20.dp, height = 14.dp)) {
+                    val barWidth = size.width * 0.36f
+                    val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    drawRoundRect(
+                        color = tint.copy(alpha = 0.90f),
+                        topLeft = Offset(0f, 0f),
+                        size = Size(barWidth, size.height),
+                        cornerRadius = corner,
+                    )
+                    drawRoundRect(
+                        color = tint.copy(alpha = 0.60f),
+                        topLeft = Offset(size.width * 0.30f, 0f),
+                        size = Size(barWidth, size.height),
+                        cornerRadius = corner,
+                    )
+                    drawRoundRect(
+                        color = tint.copy(alpha = 0.35f),
+                        topLeft = Offset(size.width * 0.60f, 0f),
+                        size = Size(barWidth, size.height),
+                        cornerRadius = corner,
+                    )
+                }
                 Text(
                     text = network.displayName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = tint,
                 )
+            }
+
+            CardNetwork.DISCOVER -> {
+                Text(
+                    text = network.displayName.uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp,
+                    ),
+                    color = tint,
+                )
+                Canvas(modifier = Modifier.size(10.dp)) {
+                    drawCircle(color = tint.copy(alpha = 0.82f))
+                }
+            }
+
+            CardNetwork.JCB -> {
+                Canvas(modifier = Modifier.size(width = 18.dp, height = 14.dp)) {
+                    val pillW = size.width * 0.28f
+                    val gap = (size.width - pillW * 3f) / 2f
+                    val corner = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    listOf(0.90f, 0.62f, 0.38f).forEachIndexed { index, alpha ->
+                        drawRoundRect(
+                            color = tint.copy(alpha = alpha),
+                            topLeft = Offset(index * (pillW + gap), 0f),
+                            size = Size(pillW, size.height),
+                            cornerRadius = corner,
+                        )
+                    }
+                }
+                Text(
+                    text = network.displayName,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    color = tint,
+                )
+            }
+
+            CardNetwork.OTHER -> {
+                Box(
+                    modifier = Modifier
+                        .border(width = 1.dp, color = tint.copy(alpha = 0.40f), shape = RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = network.displayName,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.3.sp,
+                        ),
+                        color = tint.copy(alpha = 0.78f),
+                    )
+                }
             }
         }
     }

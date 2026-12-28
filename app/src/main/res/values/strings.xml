@@ -72,4 +72,11 @@
     <string name="delete_auth_prompt_subtitle">Verify to delete %1$s</string>
     <string name="delete_notice_cancelled">Card was not deleted.</string>
     <string name="delete_notice_failed">Verification failed. Card was not deleted.</string>
+
+    <!-- Card network (#9) -->
+    <string name="field_card_network">Card network</string>
+    <string name="field_card_network_suggested">Suggested offline from card number</string>
+    <string name="field_card_network_manual">Selected manually</string>
+    <string name="field_card_network_helper">Optional. Choose manually if not detected.</string>
+    <string name="card_network_mark_amex">AMEX</string>
 </resources>
