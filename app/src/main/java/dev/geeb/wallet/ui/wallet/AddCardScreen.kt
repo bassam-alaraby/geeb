@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -36,34 +40,48 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -71,7 +89,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import dev.geeb.wallet.R
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.model.CardFront
@@ -142,53 +162,8 @@ fun AddCardScreen(
     val initialColorArgb = remember(initialInput) {
         normalizeCardColorArgb(initialInput?.colorArgb ?: DEFAULT_CARD_COLOR_ARGB)
     }
-    val initialIsCustomColor = remember(initialColorArgb) {
-        CARD_COLOR_PRESETS.none { it.colorArgb == initialColorArgb }
-    }
     var cardColorArgb by remember(initialInput) { mutableStateOf(initialColorArgb) }
-    var cardHsv by remember(initialInput) { mutableStateOf(rgbToHsv(initialColorArgb)) }
-    var hexDraft by remember(initialInput) { mutableStateOf(formatHexColor(initialColorArgb)) }
-    var isHexInvalid by remember(initialInput) { mutableStateOf(false) }
-    var isCustomPickerExpanded by remember(initialInput) { mutableStateOf(initialIsCustomColor) }
-
-    fun applyColor(colorArgb: Long, syncHex: Boolean = true) {
-        val normalized = normalizeCardColorArgb(colorArgb)
-        cardColorArgb = normalized
-        cardHsv = rgbToHsv(normalized)
-        if (syncHex) {
-            hexDraft = formatHexColor(normalized)
-            isHexInvalid = false
-            if (saveErrorRes == R.string.error_card_color_save_invalid) {
-                saveErrorRes = null
-            }
-        }
-    }
-
-    fun applyHsv(next: CardHsv) {
-        cardHsv = next
-        val normalized = hsvToColorArgb(next.hue, next.saturation, next.value)
-        cardColorArgb = normalized
-        hexDraft = formatHexColor(normalized)
-        isHexInvalid = false
-        if (saveErrorRes == R.string.error_card_color_save_invalid) {
-            saveErrorRes = null
-        }
-    }
-
-    fun onHexDraftChange(raw: String) {
-        val trimmed = raw.take(8)
-        hexDraft = trimmed
-        val parsed = parseHexColorInput(trimmed)
-        if (parsed != null) {
-            isHexInvalid = false
-            if (saveErrorRes == R.string.error_card_color_save_invalid) {
-                saveErrorRes = null
-            }
-            applyColor(parsed, syncHex = false)
-        } else {
-            isHexInvalid = true
-        }
-    }
+    var isCustomSheetOpen by remember(initialInput) { mutableStateOf(false) }
 
     val availableTagOptions = remember(existingTags, createdTags) {
         normalizeTagList(existingTags + createdTags)
@@ -250,10 +225,6 @@ fun AddCardScreen(
 
             is CardValidationResult.Valid -> {
                 validationErrors = emptySet()
-                if (isHexInvalid) {
-                    saveErrorRes = R.string.error_card_color_save_invalid
-                    return
-                }
                 try {
                     onSaveCard(result.input)
                     label = ""
@@ -267,8 +238,8 @@ fun AddCardScreen(
                     selectedNetwork = CardNetwork.OTHER
                     isNetworkManuallyOverridden = false
                     networkMenuExpanded = false
-                    applyColor(DEFAULT_CARD_COLOR_ARGB)
-                    isCustomPickerExpanded = false
+                    cardColorArgb = DEFAULT_CARD_COLOR_ARGB
+                    isCustomSheetOpen = false
                 } catch (_: WalletStorageException.SecureAuthUnavailable) {
                     saveErrorRes = R.string.error_secure_auth_required
                 } catch (_: Throwable) {
@@ -278,7 +249,7 @@ fun AddCardScreen(
         }
     }
 
-    BackHandler(onBack = onClose)
+    BackHandler(enabled = !isCustomSheetOpen, onBack = onClose)
 
     val previewCard = CardFront(
         id = "preview",
@@ -367,26 +338,10 @@ fun AddCardScreen(
 
                 CardColorPickerSection(
                     selectedColorArgb = cardColorArgb,
-                    hsv = cardHsv,
-                    hexDraft = hexDraft,
-                    isHexInvalid = isHexInvalid,
-                    isCustomExpanded = isCustomPickerExpanded,
                     onSelectPreset = { presetColor ->
-                        applyColor(presetColor)
-                        isCustomPickerExpanded = false
+                        cardColorArgb = normalizeCardColorArgb(presetColor)
                     },
-                    onToggleCustom = {
-                        if (isCustomPickerExpanded) {
-                            hexDraft = formatHexColor(cardColorArgb)
-                            isHexInvalid = false
-                            if (saveErrorRes == R.string.error_card_color_save_invalid) {
-                                saveErrorRes = null
-                            }
-                        }
-                        isCustomPickerExpanded = !isCustomPickerExpanded
-                    },
-                    onHsvChange = ::applyHsv,
-                    onHexChange = ::onHexDraftChange,
+                    onOpenCustom = { isCustomSheetOpen = true },
                 )
 
                 OutlinedTextField(
@@ -667,6 +622,18 @@ fun AddCardScreen(
             }
         }
     }
+
+    if (isCustomSheetOpen) {
+        CustomCardColorSheet(
+            previewCard = previewCard,
+            visibility = visibility,
+            initialColorArgb = cardColorArgb,
+            onApply = { committedColor ->
+                cardColorArgb = normalizeCardColorArgb(committedColor)
+            },
+            onDismiss = { isCustomSheetOpen = false },
+        )
+    }
 }
 
 private fun formatExpiryInput(digits: String): String =
@@ -675,18 +642,14 @@ private fun formatExpiryInput(digits: String): String =
         else -> "${digits.substring(0, 2)}/${digits.substring(2)}"
     }
 
+private val SHEET_QUICK_PRESET_KEYS = listOf("forest", "navy", "burgundy", "sage")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CardColorPickerSection(
     selectedColorArgb: Long,
-    hsv: CardHsv,
-    hexDraft: String,
-    isHexInvalid: Boolean,
-    isCustomExpanded: Boolean,
     onSelectPreset: (Long) -> Unit,
-    onToggleCustom: () -> Unit,
-    onHsvChange: (CardHsv) -> Unit,
-    onHexChange: (String) -> Unit,
+    onOpenCustom: () -> Unit,
 ) {
     val activePreset = CARD_COLOR_PRESETS.firstOrNull { it.colorArgb == selectedColorArgb }
     val activeColorSummary = if (activePreset != null) {
@@ -746,7 +709,7 @@ private fun CardColorPickerSection(
                 .testTag("card_color_preset_row"),
         ) {
             CARD_COLOR_PRESETS.forEach { preset ->
-                val isSelected = selectedColorArgb == preset.colorArgb && !isCustomExpanded
+                val isSelected = selectedColorArgb == preset.colorArgb
                 val presetName = stringResource(preset.labelRes)
                 val accessibilityLabel = if (isSelected) {
                     stringResource(R.string.card_color_selected_description, presetName)
@@ -795,8 +758,8 @@ private fun CardColorPickerSection(
             }
 
             FilterChip(
-                selected = activePreset == null || isCustomExpanded,
-                onClick = onToggleCustom,
+                selected = activePreset == null,
+                onClick = onOpenCustom,
                 leadingIcon = {
                     Box(
                         modifier = Modifier
@@ -822,103 +785,283 @@ private fun CardColorPickerSection(
                 modifier = Modifier.testTag("card_color_custom_toggle"),
             )
         }
+    }
+}
 
-        if (isCustomExpanded) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(14.dp),
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomCardColorSheet(
+    previewCard: CardFront,
+    visibility: CardFrontVisibility,
+    initialColorArgb: Long,
+    onApply: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
+    val normalizedInitial = remember(initialColorArgb) { normalizeCardColorArgb(initialColorArgb) }
+    var draftColorArgb by remember(normalizedInitial) { mutableStateOf(normalizedInitial) }
+    var draftHsv by remember(normalizedInitial) { mutableStateOf(rgbToHsv(normalizedInitial)) }
+    var hexDraft by remember(normalizedInitial) { mutableStateOf(formatHexColor(normalizedInitial)) }
+    var isHexInvalid by remember(normalizedInitial) { mutableStateOf(false) }
+
+    val quickPresets = remember {
+        SHEET_QUICK_PRESET_KEYS.mapNotNull { key ->
+            CARD_COLOR_PRESETS.firstOrNull { it.key == key }
+        }
+    }
+
+    fun applyDraftColor(colorArgb: Long, syncHex: Boolean = true) {
+        val normalized = normalizeCardColorArgb(colorArgb)
+        draftColorArgb = normalized
+        draftHsv = rgbToHsv(normalized)
+        if (syncHex) {
+            hexDraft = formatHexColor(normalized)
+            isHexInvalid = false
+        }
+    }
+
+    fun applyDraftHsv(next: CardHsv) {
+        val clamped = CardHsv(
+            hue = next.hue.coerceIn(0f, 360f),
+            saturation = next.saturation.coerceIn(0f, 1f),
+            value = next.value.coerceIn(0f, 1f),
+        )
+        draftHsv = clamped
+        val normalized = hsvToColorArgb(clamped.hue, clamped.saturation, clamped.value)
+        draftColorArgb = normalized
+        hexDraft = formatHexColor(normalized)
+        isHexInvalid = false
+    }
+
+    fun onHexDraftChange(raw: String) {
+        val trimmed = raw.take(8)
+        hexDraft = trimmed
+        val parsed = parseHexColorInput(trimmed)
+        if (parsed != null) {
+            isHexInvalid = false
+            applyDraftColor(parsed, syncHex = false)
+        } else {
+            isHexInvalid = true
+        }
+    }
+
+    fun dismissSheet() {
+        coroutineScope.launch {
+            sheetState.hide()
+        }.invokeOnCompletion {
+            if (!sheetState.isVisible) {
+                onDismiss()
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+            )
+        },
+        modifier = Modifier.testTag("color_picker_sheet"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Pinned header: sheet title and live card preview never scroll out of view.
+            Text(
+                text = stringResource(R.string.card_color_sheet_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("color_picker_sheet_title"),
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                CardFrontView(
+                    card = previewCard.copy(colorArgb = draftColorArgb),
+                    visibility = visibility,
+                    modifier = Modifier
+                        .widthIn(max = 260.dp)
+                        .fillMaxWidth()
+                        .testTag("color_picker_preview"),
+                )
+            }
+
+            // Inner controls scroll only if constrained by a short viewport or open IME.
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    .testTag("card_color_custom_panel"),
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                SaturationBrightnessBox(
+                    hsv = draftHsv,
+                    currentColorArgb = draftColorArgb,
+                    onSaturationBrightnessChange = { saturation, value ->
+                        applyDraftHsv(draftHsv.copy(saturation = saturation, value = value))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(168.dp),
+                )
+
+                HueGradientBar(
+                    hue = draftHsv.hue,
+                    onHueChange = { hue ->
+                        applyDraftHsv(draftHsv.copy(hue = hue))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    OutlinedTextField(
-                        value = hexDraft,
-                        onValueChange = onHexChange,
-                        label = { Text(stringResource(R.string.card_color_hex_label)) },
-                        placeholder = { Text(stringResource(R.string.card_color_hex_placeholder)) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(selectedColorArgb))
-                                    .border(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant,
-                                        shape = RoundedCornerShape(6.dp),
-                                    )
-                                    .clearAndSetSemantics {},
-                            )
-                        },
-                        isError = isHexInvalid,
-                        supportingText = if (isHexInvalid) {
-                            { Text(stringResource(R.string.error_card_color_hex_invalid)) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
-                            autoCorrectEnabled = false,
-                            imeAction = ImeAction.Done,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("input_card_color_hex"),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedTextField(
+                            value = hexDraft,
+                            onValueChange = ::onHexDraftChange,
+                            label = { Text(stringResource(R.string.card_color_hex_label)) },
+                            placeholder = { Text(stringResource(R.string.card_color_hex_placeholder)) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Color(draftColorArgb))
+                                        .border(
+                                            width = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(5.dp),
+                                        )
+                                        .clearAndSetSemantics {},
+                                )
+                            },
+                            isError = isHexInvalid,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Characters,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Done,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("input_card_color_hex"),
+                        )
 
-                    ColorChannelSlider(
-                        label = stringResource(R.string.card_color_hue_label),
-                        valueText = "${hsv.hue.roundToInt()}°",
-                        value = hsv.hue,
-                        valueRange = 0f..360f,
-                        gradientColors = listOf(
-                            Color(hsvToColorArgb(0f, 1f, 1f)),
-                            Color(hsvToColorArgb(60f, 1f, 1f)),
-                            Color(hsvToColorArgb(120f, 1f, 1f)),
-                            Color(hsvToColorArgb(180f, 1f, 1f)),
-                            Color(hsvToColorArgb(240f, 1f, 1f)),
-                            Color(hsvToColorArgb(300f, 1f, 1f)),
-                            Color(hsvToColorArgb(360f, 1f, 1f)),
-                        ),
-                        testTag = "slider_card_color_hue",
-                        onValueChange = { onHsvChange(hsv.copy(hue = it)) },
-                    )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .selectableGroup(),
+                        ) {
+                            quickPresets.forEach { preset ->
+                                val isSelected = draftColorArgb == preset.colorArgb && !isHexInvalid
+                                val presetName = stringResource(preset.labelRes)
+                                val accessibilityLabel = if (isSelected) {
+                                    stringResource(R.string.card_color_selected_description, presetName)
+                                } else {
+                                    presetName
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .clickable { applyDraftColor(preset.colorArgb) }
+                                        .testTag("color_picker_quick_preset_${preset.key}")
+                                        .semantics {
+                                            role = Role.RadioButton
+                                            selected = isSelected
+                                            contentDescription = accessibilityLabel
+                                        },
+                                ) {
+                                    if (isSelected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                                        )
+                                    }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(preset.colorArgb))
+                                            .border(
+                                                width = 1.dp,
+                                                color = MaterialTheme.colorScheme.outlineVariant,
+                                                shape = CircleShape,
+                                            ),
+                                    ) {
+                                        if (isSelected) {
+                                            SwatchCheckIcon(
+                                                color = cardPaletteFor(preset.colorArgb).contentColor,
+                                                modifier = Modifier
+                                                    .size(13.dp)
+                                                    .clearAndSetSemantics {},
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-                    ColorChannelSlider(
-                        label = stringResource(R.string.card_color_saturation_label),
-                        valueText = "${(hsv.saturation * 100f).roundToInt()}%",
-                        value = hsv.saturation,
-                        valueRange = 0f..1f,
-                        gradientColors = listOf(
-                            Color(hsvToColorArgb(hsv.hue, 0f, hsv.value)),
-                            Color(hsvToColorArgb(hsv.hue, 1f, hsv.value)),
-                        ),
-                        testTag = "slider_card_color_saturation",
-                        onValueChange = { onHsvChange(hsv.copy(saturation = it)) },
-                    )
+                    if (isHexInvalid) {
+                        Text(
+                            text = stringResource(R.string.error_card_color_hex_invalid),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .testTag("color_picker_hex_error"),
+                        )
+                    }
+                }
+            }
 
-                    ColorChannelSlider(
-                        label = stringResource(R.string.card_color_brightness_label),
-                        valueText = "${(hsv.value * 100f).roundToInt()}%",
-                        value = hsv.value,
-                        valueRange = 0f..1f,
-                        gradientColors = listOf(
-                            Color(hsvToColorArgb(hsv.hue, hsv.saturation, 0f)),
-                            Color(hsvToColorArgb(hsv.hue, hsv.saturation, 1f)),
-                        ),
-                        testTag = "slider_card_color_brightness",
-                        onValueChange = { onHsvChange(hsv.copy(value = it)) },
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = ::dismissSheet,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("color_picker_cancel"),
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+                Button(
+                    onClick = {
+                        if (!isHexInvalid) {
+                            onApply(draftColorArgb)
+                            dismissSheet()
+                        }
+                    },
+                    enabled = !isHexInvalid,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("color_picker_apply"),
+                ) {
+                    Text(text = stringResource(R.string.action_apply))
                 }
             }
         }
@@ -926,52 +1069,224 @@ private fun CardColorPickerSection(
 }
 
 @Composable
-private fun ColorChannelSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    gradientColors: List<Color>,
-    testTag: String,
-    onValueChange: (Float) -> Unit,
+private fun SaturationBrightnessBox(
+    hsv: CardHsv,
+    currentColorArgb: Long,
+    onSaturationBrightnessChange: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.fillMaxWidth(),
+    val label = stringResource(R.string.card_color_sv_picker_description)
+    val stateText = stringResource(
+        R.string.card_color_sv_picker_state,
+        (hsv.saturation * 100f).roundToInt(),
+        (hsv.value * 100f).roundToInt(),
+    )
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val pureHueColor = Color(hsvToColorArgb(hsv.hue, 1f, 1f))
+    val currentColor = Color(currentColorArgb)
+    val latestOnChange by rememberUpdatedState(onSaturationBrightnessChange)
+
+    fun updateFromPosition(position: Offset, size: IntSize) {
+        if (size.width <= 0 || size.height <= 0) return
+        val saturation = (position.x / size.width.toFloat()).coerceIn(0f, 1f)
+        val value = (1f - (position.y / size.height.toFloat())).coerceIn(0f, 1f)
+        latestOnChange(saturation, value)
+    }
+
+    Canvas(
+        modifier = modifier
+            .testTag("color_picker_sv_box")
+            .semantics {
+                contentDescription = label
+                stateDescription = stateText
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                    down.consume()
+                    updateFromPosition(down.position, size)
+                    var pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == pointerId }
+                            ?: event.changes.firstOrNull { it.pressed }?.also { pointerId = it.id }
+                            ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        updateFromPosition(change.position, size)
+                    }
+                }
+            },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        val cornerPx = 12.dp.toPx()
+        val cornerRadius = CornerRadius(cornerPx, cornerPx)
+        val roundedPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    cornerRadius = cornerRadius,
+                ),
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Brush.horizontalGradient(gradientColors))
-                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
-                .clearAndSetSemantics {},
+
+        clipPath(roundedPath) {
+            drawRect(color = pureHueColor)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.White, Color.Transparent),
+                ),
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                ),
+            )
+        }
+
+        drawRoundRect(
+            color = borderColor,
+            cornerRadius = cornerRadius,
+            style = Stroke(width = 1.dp.toPx()),
         )
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(testTag)
-                .semantics { contentDescription = label },
+
+        val thumbCenter = Offset(
+            x = hsv.saturation.coerceIn(0f, 1f) * size.width,
+            y = (1f - hsv.value.coerceIn(0f, 1f)) * size.height,
+        )
+        val thumbRadius = 11.dp.toPx()
+        drawCircle(
+            color = currentColor,
+            radius = thumbRadius,
+            center = thumbCenter,
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadius,
+            center = thumbCenter,
+            style = Stroke(width = 2.5.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.45f),
+            radius = thumbRadius + 1.25.dp.toPx(),
+            center = thumbCenter,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+    }
+}
+
+@Composable
+private fun HueGradientBar(
+    hue: Float,
+    onHueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(R.string.card_color_hue_label)
+    val stateText = stringResource(R.string.card_color_hue_state, hue.roundToInt())
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val latestOnHueChange by rememberUpdatedState(onHueChange)
+    val hueStops = remember {
+        listOf(
+            Color(hsvToColorArgb(0f, 1f, 1f)),
+            Color(hsvToColorArgb(60f, 1f, 1f)),
+            Color(hsvToColorArgb(120f, 1f, 1f)),
+            Color(hsvToColorArgb(180f, 1f, 1f)),
+            Color(hsvToColorArgb(240f, 1f, 1f)),
+            Color(hsvToColorArgb(300f, 1f, 1f)),
+            Color(hsvToColorArgb(360f, 1f, 1f)),
+        )
+    }
+    val thumbColor = Color(hsvToColorArgb(hue, 1f, 1f))
+
+    Canvas(
+        modifier = modifier
+            .height(28.dp)
+            .testTag("color_picker_hue_bar")
+            .semantics {
+                contentDescription = label
+                stateDescription = stateText
+                progressBarRangeInfo = ProgressBarRangeInfo(hue.coerceIn(0f, 360f), 0f..360f)
+                setProgress { nextHue ->
+                    latestOnHueChange(nextHue.coerceIn(0f, 360f))
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val thumbRadiusPx = 11.dp.toPx()
+                    val trackWidth = (size.width - 2f * thumbRadiusPx).coerceAtLeast(1f)
+                    fun updateHue(positionX: Float) {
+                        val fraction = ((positionX - thumbRadiusPx) / trackWidth).coerceIn(0f, 1f)
+                        latestOnHueChange(fraction * 360f)
+                    }
+
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                    down.consume()
+                    updateHue(down.position.x)
+                    var pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == pointerId }
+                            ?: event.changes.firstOrNull { it.pressed }?.also { pointerId = it.id }
+                            ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        updateHue(change.position.x)
+                    }
+                }
+            },
+    ) {
+        val thumbRadius = 11.dp.toPx()
+        val trackHeight = 16.dp.toPx()
+        val trackLeft = thumbRadius
+        val trackWidth = (size.width - 2f * thumbRadius).coerceAtLeast(0f)
+        val trackTop = (size.height - trackHeight) / 2f
+        val cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                colors = hueStops,
+                startX = trackLeft,
+                endX = trackLeft + trackWidth,
+            ),
+            topLeft = Offset(trackLeft, trackTop),
+            size = Size(trackWidth, trackHeight),
+            cornerRadius = cornerRadius,
+        )
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset(trackLeft, trackTop),
+            size = Size(trackWidth, trackHeight),
+            cornerRadius = cornerRadius,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        val thumbX = trackLeft + (hue.coerceIn(0f, 360f) / 360f) * trackWidth
+        val thumbCenter = Offset(x = thumbX, y = size.height / 2f)
+        drawCircle(
+            color = thumbColor,
+            radius = thumbRadius,
+            center = thumbCenter,
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadius,
+            center = thumbCenter,
+            style = Stroke(width = 2.5.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.45f),
+            radius = thumbRadius + 1.25.dp.toPx(),
+            center = thumbCenter,
+            style = Stroke(width = 1.dp.toPx()),
         )
     }
 }

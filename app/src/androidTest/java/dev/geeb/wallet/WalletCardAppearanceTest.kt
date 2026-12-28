@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,10 +17,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -92,10 +94,13 @@ class WalletCardAppearanceTest {
 
             composeRule.onNodeWithTag("card_color_preset_navy").performScrollTo().performClick()
             assertEquals(0xFF1F3B52L, previewColorArgb())
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            openCustomColorSheet()
             replaceHexInput("#C9D8CF")
-            assertEquals(0xFFC9D8CFL, previewColorArgb())
+            assertEquals(0xFFC9D8CFL, sheetPreviewColorArgb())
             Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("color_picker_apply").performClick()
+            composeRule.waitForIdle()
+            assertEquals(0xFFC9D8CFL, previewColorArgb())
             composeRule.onNodeWithTag("add_card_cancel").performClick()
             composeRule.waitForIdle()
             assertTrue(cards.isEmpty())
@@ -132,49 +137,96 @@ class WalletCardAppearanceTest {
             composeRule.onNodeWithTag("add_card_save").performClick()
             composeRule.waitForIdle()
 
-            // 4. Save a card with a custom hex color, verifying invalid hex blocks save first.
+            // 4. Save a card with a custom hex color picked via the modal bottom sheet.
             composeRule.onNodeWithTag("add_card_fab").performClick()
             composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Custom Card")
             composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789003")
             composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("1029")
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
-            composeRule.onNodeWithTag("card_color_custom_panel").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("input_card_cvv").performScrollTo().performTextInput("789")
+            Espresso.closeSoftKeyboard()
 
+            openCustomColorSheet()
+            composeRule.onNodeWithTag("color_picker_sheet_title").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_preview").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_sv_box").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_hue_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("input_card_color_hex").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_cancel").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_apply").assertIsDisplayed().assertIsEnabled()
+
+            // Sheet preview shows identifying details and zero payment details.
+            val sheetPreviewStrings = collectSemanticsStrings(
+                composeRule.onNodeWithTag("color_picker_preview").fetchSemanticsNode(),
+            )
+            assertTrue(sheetPreviewStrings.any { it.contains("Custom Card") })
+            listOf("4000", "9003", "10/29", "1029", "789").forEach { secret ->
+                assertTrue(
+                    "Color picker preview leaked '$secret': $sheetPreviewStrings",
+                    sheetPreviewStrings.none { it.contains(secret) },
+                )
+            }
+
+            // Invalid hex shows inline error and disables Apply without altering form preview.
             replaceHexInput("#ZZZ")
             Espresso.closeSoftKeyboard()
-            composeRule.onNodeWithText("Enter a 6-digit hex color like #1B5E3F.")
-                .performScrollTo()
-                .assertIsDisplayed()
-            composeRule.onNodeWithTag("add_card_save").performClick()
-            composeRule.onNodeWithTag("add_card_error").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Enter a valid 6-digit hex color before saving.")
-                .performScrollTo()
-                .assertIsDisplayed()
-            assertEquals(2, cards.size)
+            composeRule.onNodeWithTag("color_picker_hex_error").assertIsDisplayed()
+            composeRule.onNodeWithText("Enter a 6-digit hex color like #1B5E3F.").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_apply").assertIsNotEnabled()
+            assertEquals(DEFAULT_CARD_COLOR_ARGB, previewColorArgb())
 
-            // Slider interaction updates preview live and syncs the hex input.
-            composeRule.onNodeWithTag("slider_card_color_hue").performScrollTo()
-                .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
-                    setProgress(210f)
-                }
-            composeRule.onNodeWithTag("slider_card_color_saturation").performScrollTo()
-                .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
-                    setProgress(0.65f)
-                }
-            composeRule.onNodeWithTag("slider_card_color_brightness").performScrollTo()
-                .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
-                    setProgress(0.75f)
-                }
-            val sliderColor = previewColorArgb()
-            assertNotEquals(DEFAULT_CARD_COLOR_ARGB, sliderColor)
-            assertEquals(formatHexColor(sliderColor), editableText("input_card_color_hex"))
+            // Tapping and dragging on Hue bar updates preview & hex live and re-enables Apply.
+            val beforeHueDrag = sheetPreviewColorArgb()
+            composeRule.onNodeWithTag("color_picker_hue_bar").performTouchInput {
+                swipe(
+                    start = percentOffset(0.10f, 0.5f),
+                    end = percentOffset(0.62f, 0.5f),
+                )
+            }
+            composeRule.waitForIdle()
+            val afterHueDrag = sheetPreviewColorArgb()
+            assertNotEquals(beforeHueDrag, afterHueDrag)
+            assertEquals(formatHexColor(afterHueDrag), editableText("input_card_color_hex"))
+            composeRule.onNodeWithTag("color_picker_apply").assertIsEnabled()
 
-            // Exact custom mid-tone hex color updates preview live and saves cleanly.
+            // Vertical drag inside 2D SV box updates draft live and must NOT dismiss the sheet.
+            composeRule.onNodeWithTag("color_picker_sv_box").performTouchInput {
+                swipe(
+                    start = percentOffset(0.85f, 0.15f),
+                    end = percentOffset(0.85f, 0.85f),
+                )
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("color_picker_sheet").assertIsDisplayed()
+            val afterSvDrag = sheetPreviewColorArgb()
+            assertNotEquals(afterHueDrag, afterSvDrag)
+            assertEquals(formatHexColor(afterSvDrag), editableText("input_card_color_hex"))
+
+            // Exact tap on top-right of SV box sets a bright saturated color live.
+            composeRule.onNodeWithTag("color_picker_sv_box").performTouchInput {
+                click(percentOffset(0.75f, 0.25f))
+            }
+            composeRule.waitForIdle()
+            val afterSvTap = sheetPreviewColorArgb()
+            assertNotEquals(afterSvDrag, afterSvTap)
+            assertEquals(formatHexColor(afterSvTap), editableText("input_card_color_hex"))
+
+            // Quick preset dot inside the sheet updates draft preview immediately.
+            composeRule.onNodeWithTag("color_picker_quick_preset_burgundy").performClick()
+            composeRule.waitForIdle()
+            assertEquals(0xFF7A2832L, sheetPreviewColorArgb())
+            assertEquals("#7A2832", editableText("input_card_color_hex"))
+
+            // Exact custom mid-tone hex color updates sheet preview live and commits on Apply.
             val customColor = 0xFF70B870L
             replaceHexInput("#70B870")
+            assertEquals(customColor, sheetPreviewColorArgb())
+            composeRule.onNodeWithTag("color_picker_apply").assertIsEnabled()
+            Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("color_picker_apply").performClick()
+            composeRule.waitForIdle()
+
             assertEquals(customColor, previewColorArgb())
             assertTrue(previewDescription().contains("Custom Card"))
-            Espresso.closeSoftKeyboard()
             composeRule.onNodeWithTag("add_card_save").performClick()
             composeRule.waitForIdle()
 
@@ -201,7 +253,7 @@ class WalletCardAppearanceTest {
                 composeRule.waitForIdle()
             }
 
-            // 6. Edit mode preselects custom color, preserves comma-separated tags, and cancel keeps it intact.
+            // 6. Edit mode shows custom color on form and initializes sheet from it; cancel keeps it intact.
             val customCard = restarted[2]
             composeRule.onNodeWithTag("card_front_${customCard.id}").performTouchInput {
                 click(percentOffset(0.5f, 0.12f))
@@ -212,9 +264,14 @@ class WalletCardAppearanceTest {
             composeRule.onNodeWithTag("card_back_menu_edit").performClick()
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithTag("card_color_custom_panel").performScrollTo().assertIsDisplayed()
-            assertEquals("#70B870", editableText("input_card_color_hex"))
+            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().assertIsSelected()
+            composeRule.onNodeWithTag("card_color_summary").performScrollTo().assertIsDisplayed()
             assertEquals(customColor, previewColorArgb())
+            openCustomColorSheet()
+            assertEquals("#70B870", editableText("input_card_color_hex"))
+            assertEquals(customColor, sheetPreviewColorArgb())
+            composeRule.onNodeWithTag("color_picker_cancel").performClick()
+            composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("input_card_tag").performScrollTo()
                 .performTextInput("Debit, Travel")
@@ -238,8 +295,11 @@ class WalletCardAppearanceTest {
             composeRule.onNodeWithTag("input_card_tag").performScrollTo()
                 .performTextInput("Debit, Travel")
             composeRule.onNodeWithTag("add_tag_button").performClick()
+            openCustomColorSheet()
             replaceHexInput("#2C5E8A")
             Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("color_picker_apply").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("add_card_save").performClick()
             composeRule.waitForIdle()
 
@@ -253,9 +313,9 @@ class WalletCardAppearanceTest {
     }
 
     @Test
-    fun collapsingCustomColorAfterInvalidHexResetsDraftAndAllowsSavingLastValidColor() {
+    fun cancellingCustomColorSheetAfterDraftOrInvalidHexPreservesPreviousColor() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val storageDir = File(context.cacheDir, "card-appearance-collapse-${UUID.randomUUID()}")
+        val storageDir = File(context.cacheDir, "card-appearance-cancel-${UUID.randomUUID()}")
         val repo = WalletRepository(storageDir, InMemoryFrontCipher(), InMemoryPaymentKeyProtector())
         var cards by mutableStateOf(repo.loadFronts())
 
@@ -278,39 +338,50 @@ class WalletCardAppearanceTest {
             composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789009")
             composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("1129")
 
-            // Select a valid preset color first, then open custom picker and enter invalid hex.
+            // Select a valid preset color first, open custom sheet, enter invalid hex, confirm Apply is disabled.
             val lastValidColor = 0xFF1F3B52L
             composeRule.onNodeWithTag("card_color_preset_navy").performScrollTo().performClick()
             assertEquals(lastValidColor, previewColorArgb())
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            openCustomColorSheet()
             replaceHexInput("#ZZZ")
             Espresso.closeSoftKeyboard()
+            composeRule.onNodeWithTag("color_picker_hex_error").assertIsDisplayed()
+            composeRule.onNodeWithTag("color_picker_apply").assertIsNotEnabled()
 
-            // Save while expanded and invalid surfaces a clear error and does not save.
-            composeRule.onNodeWithTag("add_card_save").performClick()
-            composeRule.onNodeWithTag("add_card_error").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Enter a valid 6-digit hex color before saving.")
-                .performScrollTo()
-                .assertIsDisplayed()
-            assertTrue(cards.isEmpty())
-
-            // Collapsing resets the invalid draft and allows saving with the last valid color.
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            // Cancelling discards the invalid draft and leaves the form preview & color unchanged.
+            composeRule.onNodeWithTag("color_picker_cancel").performClick()
             composeRule.waitForIdle()
+            assertEquals(lastValidColor, previewColorArgb())
+
+            // Pick a different quick preset inside the sheet, then press Cancel -> still Navy.
+            openCustomColorSheet()
+            assertEquals("#1F3B52", editableText("input_card_color_hex"))
+            composeRule.onNodeWithTag("color_picker_apply").assertIsEnabled()
+            composeRule.onNodeWithTag("color_picker_quick_preset_sage").performClick()
+            assertEquals(0xFFC9D8CFL, sheetPreviewColorArgb())
+            composeRule.onNodeWithTag("color_picker_cancel").performClick()
+            composeRule.waitForIdle()
+            assertEquals(lastValidColor, previewColorArgb())
+
+            // Saving persists the unchanged Navy preset.
             composeRule.onNodeWithTag("add_card_save").performClick()
             composeRule.waitForIdle()
-
             assertEquals(1, cards.size)
             assertEquals(lastValidColor, cards.single().colorArgb)
 
-            // Re-opening Add Card and entering/collapsing invalid hex resets the draft text on reopen.
+            // Re-opening Add Card, picking Plum, opening sheet, entering bad hex, dismissing via Back resets on reopen.
             composeRule.onNodeWithTag("add_card_fab").performClick()
             composeRule.onNodeWithTag("card_color_preset_plum").performScrollTo().performClick()
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            openCustomColorSheet()
             replaceHexInput("bad")
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
-            composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+            Espresso.closeSoftKeyboard()
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            assertEquals(0xFF5A2E42L, previewColorArgb())
+
+            openCustomColorSheet()
             assertEquals("#5A2E42", editableText("input_card_color_hex"))
+            composeRule.onNodeWithTag("color_picker_apply").assertIsEnabled()
         } finally {
             storageDir.deleteRecursively()
         }
@@ -383,6 +454,14 @@ class WalletCardAppearanceTest {
 
     private fun previewColorArgb(): Long = nodeColorArgb("add_card_preview")
 
+    private fun sheetPreviewColorArgb(): Long = nodeColorArgb("color_picker_preview")
+
+    private fun openCustomColorSheet() {
+        composeRule.onNodeWithTag("card_color_custom_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("color_picker_sheet").assertIsDisplayed()
+    }
+
     private fun nodeColorArgb(testTag: String): Long {
         val node = composeRule.onNodeWithTag(testTag).fetchSemanticsNode()
         return findColorArgb(node)
@@ -406,7 +485,7 @@ class WalletCardAppearanceTest {
             .orEmpty()
 
     private fun replaceHexInput(hex: String) {
-        composeRule.onNodeWithTag("input_card_color_hex").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("input_card_color_hex").performTextClearance()
         composeRule.onNodeWithTag("input_card_color_hex").performTextInput(hex)
     }
 
@@ -432,7 +511,7 @@ class WalletCardAppearanceTest {
     }
 
     private fun editableText(testTag: String): String =
-        composeRule.onNodeWithTag(testTag).performScrollTo().fetchSemanticsNode()
+        composeRule.onNodeWithTag(testTag).fetchSemanticsNode()
             .config.getOrNull(SemanticsProperties.EditableText)
             ?.text
             .orEmpty()
