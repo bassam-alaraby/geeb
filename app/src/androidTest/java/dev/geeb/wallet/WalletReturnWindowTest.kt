@@ -1,17 +1,14 @@
 package dev.geeb.wallet
 
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.geeb.wallet.demo.DemoCards
 import dev.geeb.wallet.model.CardFront
@@ -20,7 +17,7 @@ import dev.geeb.wallet.model.CardPaymentDetails
 import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,8 +59,9 @@ class WalletReturnWindowTest {
     @Test
     fun returnWindowHidesImmediatelyResumesUnder30sWithoutFlashAndLocksAt30s() {
         var nowMs = 0L
+        var authRequestCount = 0
         val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
-        setWalletContent(controller)
+        setWalletContent(controller, onAuthRequested = { authRequestCount += 1 })
 
         openAndReveal(card1)
         composeRule.onNodeWithTag("revealed_card_back").assertIsDisplayed()
@@ -72,7 +70,7 @@ class WalletReturnWindowTest {
         // Backgrounding immediately removes sensitive values from UI and semantics.
         composeRule.runOnIdle { controller.onAppBackgrounded() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Returning at 29_999ms resumes the same card back immediately without flashing locked front.
         composeRule.mainClock.autoAdvance = false
@@ -81,17 +79,22 @@ class WalletReturnWindowTest {
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("revealed_card_back").assertIsDisplayed()
         composeRule.onNodeWithText("4000 1234 5678 9010").assertIsDisplayed()
-        assertNoPaymentLeak("5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("5555", "2222", "12/28")
         composeRule.mainClock.autoAdvance = true
 
-        // Leaving again and returning at exactly 30_000ms stays locked.
+        // Leaving again and returning at exactly 30_000ms stays locked and requires fresh auth.
         val backgroundedAt = nowMs
         composeRule.runOnIdle { controller.onAppBackgrounded() }
-        assertNoPaymentLeak("4000", "9010", "08/29")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
         nowMs = backgroundedAt + RevealSessionController.RETURN_WINDOW_MS
         composeRule.runOnIdle { controller.onAppResumed() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+
+        val authCountBeforeTap = authRequestCount
+        composeRule.onNodeWithTag("flip_card_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(authCountBeforeTap + 1, authRequestCount)
     }
 
     @Test
@@ -122,7 +125,7 @@ class WalletReturnWindowTest {
         composeRule.mainClock.advanceTimeBy(1L)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
         composeRule.mainClock.autoAdvance = true
     }
 
@@ -139,7 +142,7 @@ class WalletReturnWindowTest {
         nowMs = 61_000L
         composeRule.runOnIdle { controller.onAppResumed() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
 
         // Leave after 50s idle, return 9s later (t=59s) -> resumed and locks 1s later at 60s.
         composeRule.mainClock.autoAdvance = false
@@ -152,7 +155,7 @@ class WalletReturnWindowTest {
         nowMs = 150_000L
         composeRule.runOnIdle { controller.onAppBackgrounded() }
         composeRule.mainClock.advanceTimeByFrame()
-        assertNoPaymentLeak("4000", "9010", "08/29")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
 
         nowMs = 159_000L
         composeRule.runOnIdle { controller.onAppResumed() }
@@ -168,7 +171,7 @@ class WalletReturnWindowTest {
         composeRule.mainClock.advanceTimeBy(1L)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
         composeRule.mainClock.autoAdvance = true
     }
 
@@ -178,7 +181,7 @@ class WalletReturnWindowTest {
         val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
         setWalletContent(controller)
 
-        // Returning to stack (scrim / Back) cancels return window.
+        // Returning to stack via scrim cancels return window.
         openAndReveal(card1)
         composeRule.runOnIdle { controller.onAppBackgrounded() }
         composeRule.onNodeWithTag("centered_card_scrim").performTouchInput {
@@ -191,7 +194,22 @@ class WalletReturnWindowTest {
         nowMs = 5_000L
         composeRule.runOnIdle { controller.onAppResumed() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
+
+        // Returning to stack via Back cancels return window.
+        composeRule.onNodeWithTag("flip_card_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("revealed_card_back").assertIsDisplayed()
+        composeRule.runOnIdle { controller.onAppBackgrounded() }
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("card_front_${card1.id}").performTouchInput {
+            click(percentOffset(0.5f, 0.12f))
+        }
+        nowMs = 8_000L
+        composeRule.runOnIdle { controller.onAppResumed() }
+        composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29")
 
         // Switching to a different card never transfers access.
         composeRule.onNodeWithTag("flip_card_button").performClick()
@@ -206,7 +224,7 @@ class WalletReturnWindowTest {
         nowMs = 10_000L
         composeRule.runOnIdle { controller.onAppResumed() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Screen off cancels return window.
         composeRule.onNodeWithTag("flip_card_button").performClick()
@@ -217,10 +235,13 @@ class WalletReturnWindowTest {
         nowMs = 15_000L
         composeRule.runOnIdle { controller.onAppResumed() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
     }
 
-    private fun setWalletContent(controller: RevealSessionController) {
+    private fun setWalletContent(
+        controller: RevealSessionController,
+        onAuthRequested: () -> Unit = {},
+    ) {
         val cards = mutableStateOf(listOf(card1, card2))
         composeRule.setContent {
             GeebTheme {
@@ -229,6 +250,7 @@ class WalletReturnWindowTest {
                     demoCards = DemoCards.entries,
                     revealController = controller,
                     onRequestFlipCard = { card ->
+                        onAuthRequested()
                         val gen = controller.beginAuthentication(card.id) ?: return@WalletScreen
                         controller.onAuthenticationSucceeded(gen, detailsById.getValue(card.id))
                     },
@@ -254,26 +276,5 @@ class WalletReturnWindowTest {
         composeRule.onNodeWithTag("flip_card_button").performClick()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(400L)
-    }
-
-    private fun assertNoPaymentLeak(vararg forbiddenSubstrings: String) {
-        val strings = collectSemanticsStrings(composeRule.onRoot().fetchSemanticsNode())
-        for (value in strings) {
-            for (forbidden in forbiddenSubstrings) {
-                assertFalse(
-                    "Sensitive value '$forbidden' leaked in semantics: '$value'",
-                    value.contains(forbidden),
-                )
-            }
-        }
-    }
-
-    private fun collectSemanticsStrings(root: SemanticsNode): List<String> {
-        val results = mutableListOf<String>()
-        root.config.getOrNull(SemanticsProperties.Text)?.forEach { results += it.text }
-        root.config.getOrNull(SemanticsProperties.ContentDescription)?.forEach { results += it }
-        root.config.getOrNull(SemanticsProperties.StateDescription)?.let { results += it }
-        root.children.forEach { results += collectSemanticsStrings(it) }
-        return results
     }
 }

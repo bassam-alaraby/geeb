@@ -253,10 +253,7 @@ class WalletRepository(
                 out.writeUTF(front.label)
                 out.writeUTF(front.network.name)
                 out.writeLong(front.colorArgb)
-                out.writeBoolean(front.cardholderName != null)
-                if (front.cardholderName != null) {
-                    out.writeUTF(front.cardholderName)
-                }
+                out.writeNullableUtf(front.cardholderName)
                 out.writeInt(front.tags.size)
                 for (tag in front.tags) {
                     out.writeUTF(tag)
@@ -278,7 +275,7 @@ class WalletRepository(
                 val networkName = input.readUTF()
                 val network = CardNetwork.entries.firstOrNull { it.name == networkName } ?: CardNetwork.OTHER
                 val colorArgb = input.readLong()
-                val cardholderName = if (input.readBoolean()) input.readUTF() else null
+                val cardholderName = input.readNullableUtf()
                 val tagCount = input.readInt()
                 require(tagCount in 0..1000) { "Invalid tag count: $tagCount" }
                 val tags = List(tagCount) { input.readUTF() }
@@ -305,14 +302,8 @@ class WalletRepository(
             out.writeUTF(number)
             out.writeInt(expiryMonth)
             out.writeInt(expiryYear)
-            out.writeBoolean(cardholderName != null)
-            if (cardholderName != null) {
-                out.writeUTF(cardholderName)
-            }
-            out.writeBoolean(cvv != null)
-            if (cvv != null) {
-                out.writeUTF(cvv)
-            }
+            out.writeNullableUtf(cardholderName)
+            out.writeNullableUtf(cvv)
         }
         baos.toByteArray()
     }
@@ -326,16 +317,8 @@ class WalletRepository(
             val number = input.readUTF()
             val expiryMonth = input.readInt()
             val expiryYear = input.readInt()
-            val cardholderName = if (version >= PAYMENT_RECORD_VERSION && input.readBoolean()) {
-                input.readUTF()
-            } else {
-                null
-            }
-            val cvv = if (version >= PAYMENT_RECORD_VERSION && input.readBoolean()) {
-                input.readUTF()
-            } else {
-                null
-            }
+            val cardholderName = if (version >= PAYMENT_RECORD_VERSION) input.readNullableUtf() else null
+            val cvv = if (version >= PAYMENT_RECORD_VERSION) input.readNullableUtf() else null
             CardPaymentDetails(
                 cardId = cardId,
                 number = number,
@@ -388,6 +371,16 @@ class WalletRepository(
             }
             result
         }
+
+    private fun DataOutputStream.writeNullableUtf(value: String?) {
+        writeBoolean(value != null)
+        if (value != null) {
+            writeUTF(value)
+        }
+    }
+
+    private fun DataInputStream.readNullableUtf(): String? =
+        if (readBoolean()) readUTF() else null
 
     private fun DataOutputStream.writeBytesWithLength(bytes: ByteArray) {
         writeInt(bytes.size)

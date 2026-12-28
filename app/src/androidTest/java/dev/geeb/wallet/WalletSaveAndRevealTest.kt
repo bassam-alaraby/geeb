@@ -3,7 +3,6 @@ package dev.geeb.wallet
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -12,7 +11,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -126,7 +124,7 @@ class WalletSaveAndRevealTest {
         composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
 
         assertTrue("Expected two saved cards", cards.size == 2)
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Inspecting the centered front does NOT request authentication.
         // Tap the visible top peek strip of the first card (lower area is overlapped by the second card).
@@ -141,7 +139,7 @@ class WalletSaveAndRevealTest {
         val frontBounds = composeRule.onNodeWithTag("centered_card_front").getUnclippedBoundsInRoot()
         val flipBounds = composeRule.onNodeWithTag("flip_card_button").getUnclippedBoundsInRoot()
         assertTrue("Flip Card button must be placed below centered front", flipBounds.top >= frontBounds.bottom)
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Cancelling auth leaves front locked with no partial values.
         nextBehavior = AuthOutcome.CANCEL
@@ -149,14 +147,14 @@ class WalletSaveAndRevealTest {
         composeRule.waitForIdle()
         assertEquals(firstCard.id, lastFlipRequestedCardId)
         composeRule.onNodeWithText("Card stayed locked.").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Failing auth leaves front locked with no partial values.
         nextBehavior = AuthOutcome.FAIL
         composeRule.onNodeWithTag("flip_card_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Unlock failed. Card stayed locked.").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         // Successful auth reveals ONLY the selected card's details after passing halfway in flip animation.
         composeRule.mainClock.autoAdvance = false
@@ -164,19 +162,19 @@ class WalletSaveAndRevealTest {
         composeRule.onNodeWithTag("flip_card_button").performClick()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeBy(80L)
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
 
         composeRule.mainClock.advanceTimeBy(400L)
         composeRule.mainClock.autoAdvance = true
         composeRule.onNodeWithTag("revealed_card_back").assertIsDisplayed()
         composeRule.onNodeWithText("4000 1234 5678 9010").assertIsDisplayed()
         composeRule.onNodeWithText("08/29").assertIsDisplayed()
-        assertNoPaymentLeak("5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("5555", "2222", "12/28")
 
         // Leaving app / backgrounding immediately hides details and locks back to front.
         composeRule.runOnIdle { controller.onAppBackgrounded() }
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-        assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
+        composeRule.assertNoPaymentLeak("4000", "9010", "08/29", "5555", "2222", "12/28")
     }
 
     @Test
@@ -304,7 +302,7 @@ class WalletSaveAndRevealTest {
                 "01/29", "02/29", "03/29", "04/30",
                 "Amira Hassan", "Karim Nabil", "007", "0123",
             )
-            assertNoPaymentLeak(*allSecrets)
+            composeRule.assertNoPaymentLeak(*allSecrets)
 
             fixtures.forEachIndexed { index, fixture ->
                 val card = restartedFronts[index]
@@ -313,18 +311,18 @@ class WalletSaveAndRevealTest {
                     click(percentOffset(0.5f, peekOffsetY))
                 }
                 composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
 
                 // Cancellation and failure keep optional fields hidden.
                 nextBehavior = AuthOutcome.CANCEL
                 composeRule.onNodeWithTag("flip_card_button").performClick()
                 composeRule.waitForIdle()
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
 
                 nextBehavior = AuthOutcome.FAIL
                 composeRule.onNodeWithTag("flip_card_button").performClick()
                 composeRule.waitForIdle()
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
 
                 // Pre-halfway flip frames never expose CVV or hidden cardholder name.
                 composeRule.mainClock.autoAdvance = false
@@ -332,7 +330,7 @@ class WalletSaveAndRevealTest {
                 composeRule.onNodeWithTag("flip_card_button").performClick()
                 composeRule.mainClock.advanceTimeByFrame()
                 composeRule.mainClock.advanceTimeBy(80L)
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
 
                 composeRule.mainClock.advanceTimeBy(400L)
                 composeRule.mainClock.autoAdvance = true
@@ -352,11 +350,11 @@ class WalletSaveAndRevealTest {
                 if (fixture.cardholderName != null) {
                     composeRule.onNodeWithTag("card_back_cardholder_name", useUnmergedTree = true).assertIsDisplayed()
                     composeRule.onNodeWithText(fixture.cardholderName, useUnmergedTree = true).assertIsDisplayed()
-                    composeRule.onNodeWithText("Cardholder", useUnmergedTree = true).assertIsDisplayed()
+                    composeRule.onNodeWithText("Cardholder name", useUnmergedTree = true).assertIsDisplayed()
                     assertTrue(backDescription.contains(fixture.cardholderName))
                 } else {
                     composeRule.onNodeWithTag("card_back_cardholder_name", useUnmergedTree = true).assertDoesNotExist()
-                    composeRule.onNodeWithText("Cardholder", useUnmergedTree = true).assertDoesNotExist()
+                    composeRule.onNodeWithText("Cardholder name", useUnmergedTree = true).assertDoesNotExist()
                     assertFalse(backDescription.contains("Cardholder"))
                 }
 
@@ -374,18 +372,18 @@ class WalletSaveAndRevealTest {
                 // Lock / background immediately hides all optional fields.
                 composeRule.runOnIdle { controller.onAppBackgrounded() }
                 composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
 
                 // Return to stack and reopen card front to confirm locked state persists.
                 Espresso.pressBack()
                 composeRule.waitForIdle()
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
 
                 composeRule.onNodeWithTag("card_front_${card.id}").performTouchInput {
                     click(percentOffset(0.5f, peekOffsetY))
                 }
                 composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
-                assertNoPaymentLeak(*allSecrets)
+                composeRule.assertNoPaymentLeak(*allSecrets)
                 Espresso.pressBack()
                 composeRule.waitForIdle()
             }
@@ -436,26 +434,5 @@ class WalletSaveAndRevealTest {
 
         override fun unwrapDek(wrappedDek: ByteArray, unlockedCipher: Cipher): ByteArray =
             unlockedCipher.doFinal(wrappedDek)
-    }
-
-    private fun assertNoPaymentLeak(vararg forbiddenSubstrings: String) {
-        val strings = collectSemanticsStrings(composeRule.onRoot().fetchSemanticsNode())
-        for (value in strings) {
-            for (forbidden in forbiddenSubstrings) {
-                assertFalse(
-                    "Sensitive value '$forbidden' leaked in semantics: '$value'",
-                    value.contains(forbidden),
-                )
-            }
-        }
-    }
-
-    private fun collectSemanticsStrings(root: SemanticsNode): List<String> {
-        val results = mutableListOf<String>()
-        root.config.getOrNull(SemanticsProperties.Text)?.forEach { results += it.text }
-        root.config.getOrNull(SemanticsProperties.ContentDescription)?.forEach { results += it }
-        root.config.getOrNull(SemanticsProperties.StateDescription)?.let { results += it }
-        root.children.forEach { results += collectSemanticsStrings(it) }
-        return results
     }
 }

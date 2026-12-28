@@ -55,8 +55,7 @@ class RevealSessionController(
     fun openCard(cardId: String) {
         authGeneration += 1L
         pendingCardId = null
-        lastInteractionAtMs = null
-        suspendedSession = null
+        clearSessionTimers()
         state = RevealSessionState(centeredCardId = cardId)
     }
 
@@ -64,8 +63,7 @@ class RevealSessionController(
         if (state.centeredCardId != cardId || state.isRevealed || state.isAuthenticating) {
             return null
         }
-        lastInteractionAtMs = null
-        suspendedSession = null
+        clearSessionTimers()
         val generation = ++authGeneration
         pendingCardId = cardId
         state = state.copy(
@@ -101,8 +99,7 @@ class RevealSessionController(
     fun onAuthenticationCancelled(generation: Long) {
         if (generation != authGeneration) return
         pendingCardId = null
-        lastInteractionAtMs = null
-        suspendedSession = null
+        clearSessionTimers()
         state = state.copy(
             revealedDetails = null,
             isAuthenticating = false,
@@ -114,8 +111,7 @@ class RevealSessionController(
     fun onAuthenticationFailed(generation: Long, notice: RevealStatusNotice) {
         if (generation != authGeneration) return
         pendingCardId = null
-        lastInteractionAtMs = null
-        suspendedSession = null
+        clearSessionTimers()
         state = state.copy(
             revealedDetails = null,
             isAuthenticating = false,
@@ -125,8 +121,7 @@ class RevealSessionController(
     }
 
     fun showNotice(notice: RevealStatusNotice) {
-        lastInteractionAtMs = null
-        suspendedSession = null
+        clearSessionTimers()
         state = state.copy(
             revealedDetails = null,
             isAuthenticating = false,
@@ -138,8 +133,7 @@ class RevealSessionController(
     fun lockImmediately() {
         authGeneration += 1L
         pendingCardId = null
-        lastInteractionAtMs = null
-        suspendedSession = null
+        clearSessionTimers()
         state = state.copy(
             revealedDetails = null,
             isAuthenticating = false,
@@ -159,7 +153,7 @@ class RevealSessionController(
         if (details != null && state.centeredCardId == details.cardId) {
             val now = elapsedRealtimeMs()
             val lastInteraction = lastInteractionAtMs
-            if (lastInteraction == null || now < lastInteraction || now - lastInteraction >= INACTIVITY_TIMEOUT_MS) {
+            if (lastInteraction == null || isInactivityExpired(now, lastInteraction)) {
                 lockImmediately()
                 return
             }
@@ -216,7 +210,7 @@ class RevealSessionController(
         if (!state.isRevealed) return
         val now = elapsedRealtimeMs()
         val last = lastInteractionAtMs
-        if (last == null || now < last || now - last >= INACTIVITY_TIMEOUT_MS) {
+        if (isInactivityExpired(now, last)) {
             lockImmediately()
             return
         }
@@ -236,9 +230,7 @@ class RevealSessionController(
 
     fun checkInactivity(): Boolean {
         if (!state.isRevealed) return false
-        val last = lastInteractionAtMs
-        val now = elapsedRealtimeMs()
-        if (last == null || now < last || now - last >= INACTIVITY_TIMEOUT_MS) {
+        if (isInactivityExpired(elapsedRealtimeMs(), lastInteractionAtMs)) {
             lockImmediately()
             return true
         }
@@ -252,8 +244,15 @@ class RevealSessionController(
     fun closeCard() {
         authGeneration += 1L
         pendingCardId = null
+        clearSessionTimers()
+        state = RevealSessionState()
+    }
+
+    private fun isInactivityExpired(now: Long, last: Long?): Boolean =
+        last == null || now < last || now - last >= INACTIVITY_TIMEOUT_MS
+
+    private fun clearSessionTimers() {
         lastInteractionAtMs = null
         suspendedSession = null
-        state = RevealSessionState()
     }
 }

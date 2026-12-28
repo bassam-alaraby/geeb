@@ -59,7 +59,7 @@
     <string name="field_cvv_helper">3 or 4 digits, if saved</string>
     <string name="error_cvv_invalid">Enter 3 or 4 digits, or leave blank.</string>
     <string name="card_back_cvv_label">CVV</string>
-    <string name="card_back_cardholder_label">Cardholder</string>
-    <string name="card_back_accessibility_cardholder">Cardholder %1$s.</string>
+    <string name="card_back_cardholder_label">Cardholder name</string>
+    <string name="card_back_accessibility_cardholder">Cardholder name %1$s.</string>
     <string name="card_back_accessibility_cvv">CVV %1$s.</string>
 </resources>

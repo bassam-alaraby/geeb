@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.demo.DemoCards
@@ -92,6 +93,15 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         revealController.onAppBackgrounded()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            revealController.onAppBackgrounded()
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            revealController.onAppResumed()
+        }
     }
 
     override fun onDestroy() {
