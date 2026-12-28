@@ -817,4 +817,186 @@ class WalletRepositoryTest {
             afterDelete.decryptPaymentDetails(untaggedCard.id, afterDelete.prepareRevealCipher()).number,
         )
     }
+
+    @Test
+    fun reordersCardsAcrossColdStartWithoutTouchingPaymentsOrDroppingV1OrV2Records() {
+        val dir = tempFolder.newFolder("wallet-reorder")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val first = repo.saveCard(
+            NewCardInput(
+                label = "Legacy Travel",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+                network = CardNetwork.VISA,
+                colorArgb = 0xFF1E3A5FL,
+                tags = listOf("Travel", "Debit"),
+            ),
+        )
+        val second = repo.saveCard(
+            NewCardInput(
+                label = "Everyday Green",
+                number = "5555444433332222",
+                expiryMonth = 12,
+                expiryYear = 28,
+                network = CardNetwork.MASTERCARD,
+                colorArgb = 0xFF3E5F47L,
+                cardholderName = "Amira Hassan",
+                cvv = "432",
+                tags = listOf("Debit"),
+            ),
+        )
+        val third = repo.saveCard(
+            NewCardInput(
+                label = "Online Meeza",
+                number = "5078030000000003",
+                expiryMonth = 4,
+                expiryYear = 30,
+                network = CardNetwork.MEEZA,
+                colorArgb = 0xFF6B3F46L,
+                cardholderName = "Karim Nabil",
+                cvv = "007",
+                tags = listOf("Prepaid"),
+            ),
+        )
+
+        // Downgrade first card's payment record to legacy v1 to prove reorder leaves envelopes untouched.
+        val v1Plaintext = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1)
+                out.writeUTF("4000123456789001")
+                out.writeInt(8)
+                out.writeInt(29)
+            }
+            baos.toByteArray()
+        }
+        val v1Envelope = PaymentEnvelopeCipher.encrypt(
+            cardId = first.id,
+            plaintext = v1Plaintext,
+            wrapDek = paymentProtector::wrapDek,
+        )
+        val paymentsFile = dir.resolve("wallet_payments.enc")
+        val currentPayments = paymentsFile.readBytes()
+        val parsedPayments = java.io.DataInputStream(java.io.ByteArrayInputStream(currentPayments)).use { input ->
+            assertEquals(1, input.readInt())
+            val count = input.readInt()
+            assertEquals(3, count)
+            val map = LinkedHashMap<String, dev.geeb.wallet.security.EncryptedPaymentEnvelope>()
+            repeat(count) {
+                val id = input.readUTF()
+                val version = input.readInt()
+                val wrappedDek = ByteArray(input.readInt()).also { input.readFully(it) }
+                val iv = ByteArray(input.readInt()).also { input.readFully(it) }
+                val ct = ByteArray(input.readInt()).also { input.readFully(it) }
+                map[id] = dev.geeb.wallet.security.EncryptedPaymentEnvelope(version, wrappedDek, iv, ct)
+            }
+            map
+        }
+        parsedPayments[first.id] = v1Envelope
+        val mixedBytes = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1)
+                out.writeInt(parsedPayments.size)
+                for ((id, env) in parsedPayments) {
+                    out.writeUTF(id)
+                    out.writeInt(env.version)
+                    out.writeInt(env.wrappedDek.size)
+                    out.write(env.wrappedDek)
+                    out.writeInt(env.iv.size)
+                    out.write(env.iv)
+                    out.writeInt(env.ciphertext.size)
+                    out.write(env.ciphertext)
+                }
+            }
+            baos.toByteArray()
+        }
+        paymentsFile.writeBytes(mixedBytes)
+
+        val reordered = repo.reorderCards(listOf(third.id, first.id, second.id))
+        assertEquals(listOf(third, first, second), reordered)
+        assertEquals(
+            "Reordering cards must never access the auth-bound payment key",
+            0,
+            paymentProtector.paymentAccessCount,
+        )
+        assertTrue(
+            "Reordering cards must not modify wallet_payments.enc bytes",
+            paymentsFile.readBytes().contentEquals(mixedBytes),
+        )
+
+        // Omitted, duplicate, or unknown IDs never drop or duplicate saved cards.
+        val safePartial = repo.reorderCards(listOf("unknown-id", second.id, second.id))
+        assertEquals(listOf(second, third, first), safePartial)
+        assertTrue(paymentsFile.readBytes().contentEquals(mixedBytes))
+
+        // Cold restart preserves exact order, identity, colors, tags, and matching payment backs.
+        val restarted = WalletRepository(dir, frontCipher, paymentProtector)
+        val loaded = restarted.loadFronts()
+        assertEquals(listOf(second, third, first), loaded)
+        assertEquals(0, paymentProtector.paymentAccessCount)
+
+        val secondDetails = restarted.decryptPaymentDetails(loaded[0].id, restarted.prepareRevealCipher())
+        assertEquals("5555444433332222", secondDetails.number)
+        assertEquals("Amira Hassan", secondDetails.cardholderName)
+        assertEquals("432", secondDetails.cvv)
+
+        val thirdDetails = restarted.decryptPaymentDetails(loaded[1].id, restarted.prepareRevealCipher())
+        assertEquals("5078030000000003", thirdDetails.number)
+        assertEquals("Karim Nabil", thirdDetails.cardholderName)
+        assertEquals("007", thirdDetails.cvv)
+
+        val firstDetails = restarted.decryptPaymentDetails(loaded[2].id, restarted.prepareRevealCipher())
+        assertEquals("4000123456789001", firstDetails.number)
+        assertEquals(8, firstDetails.expiryMonth)
+        assertEquals(29, firstDetails.expiryYear)
+        assertNull(firstDetails.cardholderName)
+        assertNull(firstDetails.cvv)
+    }
+
+    @Test
+    fun keepsPreviousOrderWhenFrontWriteFailsDuringReorder() {
+        val dir = tempFolder.newFolder("wallet-reorder-failure")
+        var failNextEncrypt = false
+        val delegateCipher = FakeFrontCipher()
+        val flakyFrontCipher = object : FrontCipher {
+            override fun encrypt(plaintext: ByteArray): EncryptedBlob {
+                if (failNextEncrypt) throw WalletStorageException.KeyUnavailable()
+                return delegateCipher.encrypt(plaintext)
+            }
+
+            override fun decrypt(blob: EncryptedBlob): ByteArray = delegateCipher.decrypt(blob)
+        }
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, flakyFrontCipher, paymentProtector)
+
+        val first = repo.saveCard(
+            NewCardInput(
+                label = "First",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+            ),
+        )
+        val second = repo.saveCard(
+            NewCardInput(
+                label = "Second",
+                number = "5555444433332222",
+                expiryMonth = 12,
+                expiryYear = 28,
+            ),
+        )
+        val paymentBytesBefore = dir.resolve("wallet_payments.enc").readBytes()
+
+        failNextEncrypt = true
+        assertThrows(WalletStorageException.KeyUnavailable::class.java) {
+            repo.reorderCards(listOf(second.id, first.id))
+        }
+
+        val restarted = WalletRepository(dir, delegateCipher, paymentProtector)
+        assertEquals(listOf(first, second), restarted.loadFronts())
+        assertTrue(dir.resolve("wallet_payments.enc").readBytes().contentEquals(paymentBytesBefore))
+    }
 }

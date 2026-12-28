@@ -123,4 +123,14 @@
         <item quantity="one">This removes “%1$s” from %2$d card. Your card and other tags will stay intact.</item>
         <item quantity="other">This removes “%1$s” from %2$d cards. Your cards and other tags will stay intact.</item>
     </plurals>
+
+    <!-- Reorder & theme (#13) -->
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_description">Choose how Geeb appears. Changing the theme does not alter your cards or require unlocking.</string>
+    <string name="theme_mode_system">System</string>
+    <string name="theme_mode_system_description">Follow your device theme</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_light_description">Always use light appearance</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_dark_description">Always use dark appearance</string>
 </resources>

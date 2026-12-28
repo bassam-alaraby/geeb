@@ -4,21 +4,27 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import dev.geeb.wallet.data.RenameTagResult
+import dev.geeb.wallet.data.ThemePreferencesStore
 import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.demo.DemoCards
+import dev.geeb.wallet.model.AppThemeMode
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.security.AndroidBiometricCardAuthenticator
 import dev.geeb.wallet.security.AndroidKeystoreFrontCipher
@@ -37,12 +43,14 @@ import dev.geeb.wallet.ui.wallet.WalletScreen
 class MainActivity : FragmentActivity() {
 
     private lateinit var repository: WalletRepository
+    private lateinit var themePreferences: ThemePreferencesStore
     private lateinit var authenticator: CardAuthenticator
     private lateinit var clipboardController: SecureClipboardController
     private val revealController = RevealSessionController(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
     private var ownerCards by mutableStateOf<List<CardFront>>(emptyList())
+    private var themeMode by mutableStateOf(AppThemeMode.SYSTEM)
     private var walletLoadError by mutableStateOf(false)
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -64,6 +72,8 @@ class MainActivity : FragmentActivity() {
             frontCipher = AndroidKeystoreFrontCipher(),
             paymentKeyProtector = AndroidKeystorePaymentKeyProtector(this),
         )
+        themePreferences = ThemePreferencesStore(noBackupFilesDir)
+        themeMode = themePreferences.load()
         authenticator = AndroidBiometricCardAuthenticator(this)
         val appContext = applicationContext
         clipboardController = SecureClipboardController(
@@ -76,7 +86,22 @@ class MainActivity : FragmentActivity() {
         loadOwnerFronts()
 
         setContent {
-            GeebTheme {
+            val useDarkTheme = themeMode.isDark(isSystemInDarkTheme())
+            LaunchedEffect(useDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDarkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (useDarkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                )
+            }
+            GeebTheme(themeMode = themeMode, darkTheme = useDarkTheme) {
                 WalletScreen(
                     ownerCards = ownerCards,
                     demoCards = DemoCards.entries,
@@ -107,6 +132,18 @@ class MainActivity : FragmentActivity() {
                             ownerCards = repository.loadFronts()
                         }
                         deleted
+                    },
+                    onReorderCards = { orderedIds ->
+                        try {
+                            ownerCards = repository.reorderCards(orderedIds)
+                        } catch (_: WalletStorageException) {
+                            // Keep the last persisted order when front storage cannot be updated.
+                        }
+                    },
+                    themeMode = themeMode,
+                    onThemeModeChange = { nextMode ->
+                        themePreferences.save(nextMode)
+                        themeMode = nextMode
                     },
                 )
             }

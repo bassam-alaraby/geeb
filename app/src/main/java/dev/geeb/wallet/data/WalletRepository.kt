@@ -212,6 +212,36 @@ class WalletRepository(
     }
 
     /**
+     * Reorders saved card fronts in `wallet_fronts.enc` atomically without opening
+     * `wallet_payments.enc` or touching the authentication-bound payment key.
+     * Unknown or duplicate IDs are ignored and omitted existing cards stay at the end
+     * in their previous order so reordering can never drop or duplicate a card.
+     */
+    fun reorderCards(orderedIds: List<String>): List<CardFront> = synchronized(lock) {
+        val existingFronts = loadFronts()
+        if (existingFronts.size <= 1) return existingFronts
+
+        val byId = existingFronts.associateBy { it.id }
+        val seen = HashSet<String>(existingFronts.size)
+        val reordered = ArrayList<CardFront>(existingFronts.size)
+        for (id in orderedIds) {
+            if (seen.add(id)) {
+                byId[id]?.let(reordered::add)
+            }
+        }
+        for (front in existingFronts) {
+            if (seen.add(front.id)) {
+                reordered.add(front)
+            }
+        }
+
+        if (reordered.map { it.id } != existingFronts.map { it.id }) {
+            writeFrontsAtomically(reordered)
+        }
+        return reordered
+    }
+
+    /**
      * Renames a shared tag across every card front without touching payment envelopes or the
      * authentication-bound payment key.
      */
