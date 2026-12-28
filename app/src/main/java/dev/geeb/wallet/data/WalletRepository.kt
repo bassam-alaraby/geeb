@@ -160,6 +160,41 @@ class WalletRepository(
         return front
     }
 
+    fun deleteCard(cardId: String): Boolean = synchronized(lock) {
+        val existingFronts = loadFronts()
+        val existingPayments = loadPaymentEnvelopes()
+        val updatedFronts = existingFronts.filterNot { it.id == cardId }
+        val updatedPayments = existingPayments - cardId
+
+        if (updatedFronts.size == existingFronts.size && updatedPayments.size == existingPayments.size) {
+            return false
+        }
+
+        val hadPaymentsFile = paymentsFile.exists()
+        val previousPaymentFileBytes = if (hadPaymentsFile) paymentsFile.readBytes() else null
+
+        ensureStorageDir()
+        writeFileAtomically(paymentsFile, encodePaymentEnvelopes(updatedPayments))
+        try {
+            val frontsPlaintext = encodeFronts(updatedFronts)
+            val frontsBlob = try {
+                frontCipher.encrypt(frontsPlaintext)
+            } finally {
+                frontsPlaintext.fill(0)
+            }
+            writeFileAtomically(frontsFile, encodeEncryptedBlob(frontsBlob))
+        } catch (e: Throwable) {
+            if (hadPaymentsFile && previousPaymentFileBytes != null) {
+                runCatching { writeFileAtomically(paymentsFile, previousPaymentFileBytes) }
+            } else {
+                runCatching { paymentsFile.delete() }
+            }
+            throw e
+        }
+
+        return true
+    }
+
     fun prepareRevealCipher(): Cipher = synchronized(lock) {
         paymentKeyProtector.prepareDecryptCipher()
     }

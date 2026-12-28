@@ -318,4 +318,118 @@ class RevealSessionControllerTest {
         controller.onAppResumed()
         assertFalse(controller.state.isRevealed)
     }
+
+    @Test
+    fun deleteConfirmationHidesDetailsCancelsReturnWindowAndPreservesCardOnCancelOrFailure() {
+        var nowMs = 0L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
+        controller.openCard("card-1")
+        val revealGen = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGen, sampleDetails())
+        assertTrue(controller.state.isRevealed)
+
+        // Opening overflow menu prevents focus-loss from closing the revealed card,
+        // while real backgrounding (onPause/onStop) still hides details immediately.
+        controller.setOverflowMenuOpen(true)
+        controller.onWindowFocusLost()
+        assertTrue(controller.state.isRevealed)
+
+        controller.onAppBackgrounded()
+        assertFalse(controller.state.isRevealed)
+        nowMs = 5_000L
+        controller.onAppResumed()
+        assertTrue(controller.state.isRevealed)
+
+        // Requesting delete confirmation immediately hides details and clears return window.
+        assertFalse(controller.requestDeleteConfirmation("card-2"))
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
+        assertEquals("card-1", controller.state.deleteConfirmationCardId)
+        assertFalse(controller.state.isRevealed)
+        assertNull(controller.state.revealedDetails)
+
+        // Focus loss from the AlertDialog keeps the confirmation dialog open without leaking details.
+        controller.onWindowFocusLost()
+        assertEquals("card-1", controller.state.deleteConfirmationCardId)
+        assertFalse(controller.state.isRevealed)
+        controller.onAppResumed()
+        assertEquals("card-1", controller.state.deleteConfirmationCardId)
+        assertFalse(controller.state.isRevealed)
+
+        // Cancelling confirmation leaves the card centered and locked with no return window.
+        controller.cancelDeleteConfirmation()
+        assertNull(controller.state.deleteConfirmationCardId)
+        assertEquals("card-1", controller.state.centeredCardId)
+        assertFalse(controller.state.isRevealed)
+
+        // Confirming delete after fresh reveal or resumed return window requires fresh auth.
+        assertTrue(controller.requestDeleteConfirmation("card-1") == false)
+        val revealGen2 = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGen2, sampleDetails())
+        controller.onAppBackgrounded()
+        nowMs = 10_000L
+        controller.onAppResumed()
+        assertTrue(controller.state.isRevealed)
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
+
+        val deleteGenCancel = controller.beginDeleteAuthentication("card-1")!!
+        assertNull(controller.state.deleteConfirmationCardId)
+        assertTrue(controller.state.isAuthenticatingForDelete)
+        assertFalse(controller.state.isRevealed)
+        // Device credential fallback pause/focus-loss keeps in-flight delete auth alive.
+        controller.onAppBackgrounded()
+        controller.onWindowFocusLost()
+        controller.onAppResumed()
+        assertTrue(controller.state.isAuthenticatingForDelete)
+
+        controller.onDeleteAuthenticationCancelled(deleteGenCancel)
+        assertFalse(controller.state.isAuthenticatingForDelete)
+        assertEquals("card-1", controller.state.centeredCardId)
+        assertEquals(RevealStatusNotice.DELETE_CANCELLED, controller.state.statusNotice)
+        assertFalse(controller.completeDeleteAuthentication(deleteGenCancel, "card-1"))
+
+        // Failed delete auth leaves card intact and locked.
+        val deleteGenFail = controller.beginDeleteAuthentication("card-1")!!
+        controller.onDeleteAuthenticationFailed(deleteGenFail, RevealStatusNotice.DELETE_FAILED)
+        assertFalse(controller.state.isAuthenticatingForDelete)
+        assertEquals("card-1", controller.state.centeredCardId)
+        assertEquals(RevealStatusNotice.DELETE_FAILED, controller.state.statusNotice)
+        assertFalse(controller.completeDeleteAuthentication(deleteGenFail, "card-1"))
+    }
+
+    @Test
+    fun deleteAuthenticationAuthorizesOnceAndScreenOffInvalidatesConfirmationAndInFlightAuth() {
+        val controller = RevealSessionController()
+        controller.openCard("card-1")
+        val revealGen = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGen, sampleDetails())
+
+        // Screen off closes confirmation dialog and locks immediately.
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
+        controller.onScreenOff()
+        assertNull(controller.state.deleteConfirmationCardId)
+        assertFalse(controller.state.isRevealed)
+
+        // Screen off invalidates in-flight delete authentication.
+        val staleDeleteGen = controller.beginDeleteAuthentication("card-1")!!
+        controller.onScreenOff()
+        assertFalse(controller.state.isAuthenticatingForDelete)
+        assertFalse(controller.completeDeleteAuthentication(staleDeleteGen, "card-1"))
+
+        // Matching generation authorizes the exact card once; wrong card and duplicate callbacks are rejected.
+        val validDeleteGen = controller.beginDeleteAuthentication("card-1")!!
+        assertFalse(controller.completeDeleteAuthentication(validDeleteGen, "card-2"))
+        assertTrue(controller.state.isAuthenticatingForDelete)
+        assertTrue(controller.completeDeleteAuthentication(validDeleteGen, "card-1"))
+        assertFalse(controller.state.isAuthenticatingForDelete)
+        assertFalse(controller.completeDeleteAuthentication(validDeleteGen, "card-1"))
+
+        // Beginning delete directly while revealed also hides details immediately and rejects stale reveal callbacks.
+        val revealGen2 = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGen2, sampleDetails())
+        val deleteWhileRevealed = controller.beginDeleteAuthentication("card-1")!!
+        assertFalse(controller.state.isRevealed)
+        controller.onAuthenticationSucceeded(revealGen2, sampleDetails())
+        assertFalse(controller.state.isRevealed)
+        assertTrue(controller.completeDeleteAuthentication(deleteWhileRevealed, "card-1"))
+    }
 }

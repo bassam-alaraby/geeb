@@ -75,6 +75,7 @@ class MainActivity : FragmentActivity() {
                     },
                     revealController = revealController,
                     onRequestFlipCard = ::requestFlipCard,
+                    onRequestDeleteCard = ::requestDeleteCard,
                 )
             }
         }
@@ -98,7 +99,7 @@ class MainActivity : FragmentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) {
-            revealController.onAppBackgrounded()
+            revealController.onWindowFocusLost()
         } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             revealController.onAppResumed()
         }
@@ -160,6 +161,60 @@ class MainActivity : FragmentActivity() {
                         revealController.onAuthenticationFailed(generation, e.toRevealNotice())
                     } catch (_: Throwable) {
                         revealController.onAuthenticationFailed(generation, RevealStatusNotice.DATA_ERROR)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestDeleteCard(card: CardFront) {
+        val useCryptoObject = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val cipher = if (useCryptoObject) {
+            try {
+                repository.prepareRevealCipher()
+            } catch (e: WalletStorageException) {
+                revealController.showNotice(e.toRevealNotice())
+                return
+            } catch (_: Throwable) {
+                revealController.showNotice(RevealStatusNotice.DELETE_FAILED)
+                return
+            }
+        } else {
+            null
+        }
+
+        val generation = revealController.beginDeleteAuthentication(card.id) ?: return
+        authenticator.authenticate(
+            title = getString(R.string.delete_auth_prompt_title),
+            subtitle = getString(R.string.delete_auth_prompt_subtitle, card.label),
+            decryptCipher = cipher,
+        ) { result ->
+            when (result) {
+                is DeviceAuthResult.Cancelled -> {
+                    revealController.onDeleteAuthenticationCancelled(generation)
+                }
+
+                is DeviceAuthResult.Failed -> {
+                    val notice = if (result.notice == RevealStatusNotice.AUTH_FAILED) {
+                        RevealStatusNotice.DELETE_FAILED
+                    } else {
+                        result.notice
+                    }
+                    revealController.onDeleteAuthenticationFailed(generation, notice)
+                }
+
+                is DeviceAuthResult.Succeeded -> {
+                    if (!revealController.completeDeleteAuthentication(generation, card.id)) {
+                        return@authenticate
+                    }
+                    try {
+                        repository.deleteCard(card.id)
+                        ownerCards = ownerCards.filterNot { it.id == card.id }
+                        revealController.closeCard()
+                    } catch (e: WalletStorageException) {
+                        revealController.showNotice(e.toRevealNotice())
+                    } catch (_: Throwable) {
+                        revealController.showNotice(RevealStatusNotice.DELETE_FAILED)
                     }
                 }
             }

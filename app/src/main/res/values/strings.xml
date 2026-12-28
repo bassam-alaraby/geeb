@@ -62,4 +62,14 @@
     <string name="card_back_cardholder_label">Cardholder name</string>
     <string name="card_back_accessibility_cardholder">Cardholder name %1$s.</string>
     <string name="card_back_accessibility_cvv">CVV %1$s.</string>
+
+    <!-- Delete card (#8) -->
+    <string name="card_back_more_options">More options</string>
+    <string name="action_delete">Delete</string>
+    <string name="delete_card_dialog_title">Delete %1$s?</string>
+    <string name="delete_card_dialog_body">This removes %1$s from this device after you verify your identity. Payment details stay hidden.</string>
+    <string name="delete_auth_prompt_title">Delete card</string>
+    <string name="delete_auth_prompt_subtitle">Verify to delete %1$s</string>
+    <string name="delete_notice_cancelled">Card was not deleted.</string>
+    <string name="delete_notice_failed">Verification failed. Card was not deleted.</string>
 </resources>
