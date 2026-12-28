@@ -106,8 +106,6 @@ class WalletRepository(
 
         val existingFronts = loadFronts()
         val existingPayments = loadPaymentEnvelopes()
-        val hadPaymentsFile = paymentsFile.exists()
-        val previousPaymentFileBytes = if (hadPaymentsFile) paymentsFile.readBytes() else null
 
         val cardId = UUID.randomUUID().toString()
         val front = CardFront(
@@ -134,29 +132,10 @@ class WalletRepository(
             paymentPlaintext.fill(0)
         }
 
-        val updatedPayments = existingPayments + (cardId to envelope)
-        val updatedFronts = existingFronts + front
-
-        ensureStorageDir()
-        writeFileAtomically(paymentsFile, encodePaymentEnvelopes(updatedPayments))
-        try {
-            val frontsPlaintext = encodeFronts(updatedFronts)
-            val frontsBlob = try {
-                frontCipher.encrypt(frontsPlaintext)
-            } finally {
-                frontsPlaintext.fill(0)
-            }
-            writeFileAtomically(frontsFile, encodeEncryptedBlob(frontsBlob))
-        } catch (e: Throwable) {
-            // Roll back payment envelope so we never leave an orphaned unreadable payment record.
-            if (hadPaymentsFile && previousPaymentFileBytes != null) {
-                runCatching { writeFileAtomically(paymentsFile, previousPaymentFileBytes) }
-            } else {
-                runCatching { paymentsFile.delete() }
-            }
-            throw e
-        }
-
+        commitWithRollback(
+            updatedFronts = existingFronts + front,
+            updatedPayments = existingPayments + (cardId to envelope),
+        )
         return front
     }
 
@@ -170,6 +149,17 @@ class WalletRepository(
             return false
         }
 
+        commitWithRollback(
+            updatedFronts = updatedFronts,
+            updatedPayments = updatedPayments,
+        )
+        return true
+    }
+
+    private fun commitWithRollback(
+        updatedFronts: List<CardFront>,
+        updatedPayments: Map<String, EncryptedPaymentEnvelope>,
+    ) {
         val hadPaymentsFile = paymentsFile.exists()
         val previousPaymentFileBytes = if (hadPaymentsFile) paymentsFile.readBytes() else null
 
@@ -184,6 +174,7 @@ class WalletRepository(
             }
             writeFileAtomically(frontsFile, encodeEncryptedBlob(frontsBlob))
         } catch (e: Throwable) {
+            // Roll back payment envelopes so fronts and payments never diverge.
             if (hadPaymentsFile && previousPaymentFileBytes != null) {
                 runCatching { writeFileAtomically(paymentsFile, previousPaymentFileBytes) }
             } else {
@@ -191,8 +182,6 @@ class WalletRepository(
             }
             throw e
         }
-
-        return true
     }
 
     fun prepareRevealCipher(): Cipher = synchronized(lock) {

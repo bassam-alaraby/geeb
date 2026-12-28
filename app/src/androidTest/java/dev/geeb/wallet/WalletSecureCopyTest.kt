@@ -243,4 +243,64 @@ class WalletSecureCopyTest {
         composeRule.onNodeWithTag("copy_cardholder_name").assertDoesNotExist()
         composeRule.onNodeWithTag("copy_card_cvv").assertDoesNotExist()
     }
+
+    @Test
+    fun copyTapAfterInactivityExpiryLocksCardWithoutCopying() {
+        var nowMs = 0L
+        val card = CardFront(
+            id = "card-expiry",
+            label = "Boundary card",
+            network = CardNetwork.VISA,
+            colorArgb = 0xFF1E3A5FL,
+        )
+        val details = CardPaymentDetails(
+            cardId = card.id,
+            number = "4000123456789099",
+            expiryMonth = 8,
+            expiryYear = 29,
+            cvv = "321",
+        )
+        val revealController = RevealSessionController(elapsedRealtimeMs = { nowMs })
+        val backend = FakeClipboardBackend()
+        val scheduler = ManualScheduler()
+        val clipboardController = SecureClipboardController(
+            backend = backend,
+            scheduler = scheduler,
+            tokenGenerator = { "tok-expiry" },
+        )
+
+        composeRule.setContent {
+            GeebTheme {
+                WalletScreen(
+                    ownerCards = listOf(card),
+                    demoCards = DemoCards.entries,
+                    revealController = revealController,
+                    onRequestFlipCard = { requested ->
+                        val gen = revealController.beginAuthentication(requested.id) ?: return@WalletScreen
+                        revealController.onAuthenticationSucceeded(gen, details)
+                    },
+                    onCopyField = { field, value -> clipboardController.copy(field, value) },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("card_front_${card.id}").performTouchInput {
+            click(percentOffset(0.5f, 0.5f))
+        }
+        composeRule.onNodeWithTag("flip_card_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("copy_card_number").assertIsDisplayed()
+
+        // Advance wall clock past 60s without advancing the Compose timer so the tap races the expiry boundary.
+        nowMs = RevealSessionController.INACTIVITY_TIMEOUT_MS
+        composeRule.onNodeWithTag("copy_card_number").performClick()
+        composeRule.waitForIdle()
+
+        assertNull("Expired tap must never copy payment data", backend.currentText)
+        assertEquals(0, backend.clearCount)
+        assertFalse(revealController.state.isRevealed)
+        composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("copy_confirmation").assertDoesNotExist()
+        composeRule.assertNoPaymentLeak("4000", "9099", "08/29", "321")
+    }
 }

@@ -248,7 +248,7 @@ class RevealSessionControllerTest {
         revealCard()
         nowMs = 245_000L
         val prevVersion = controller.state.interactionVersion
-        controller.recordUserInteraction()
+        assertTrue(controller.recordUserInteraction())
         assertTrue(controller.state.interactionVersion > prevVersion)
         assertEquals(60_000L, controller.remainingInactivityMs())
         nowMs = 304_999L
@@ -257,7 +257,7 @@ class RevealSessionControllerTest {
 
         // User interaction at or after expiry locks immediately instead of reviving.
         nowMs = 305_000L
-        controller.recordUserInteraction()
+        assertFalse(controller.recordUserInteraction())
         assertFalse(controller.state.isRevealed)
         assertNull(controller.state.revealedDetails)
 
@@ -277,7 +277,7 @@ class RevealSessionControllerTest {
         controller.openCard("card-1")
         val initialVersion = controller.state.interactionVersion
         nowMs = 5_000L
-        controller.recordUserInteraction()
+        assertFalse(controller.recordUserInteraction())
         assertEquals(initialVersion, controller.state.interactionVersion)
         assertFalse(controller.state.isRevealed)
         assertNull(controller.remainingInactivityMs())
@@ -355,21 +355,37 @@ class RevealSessionControllerTest {
         assertEquals("card-1", controller.state.deleteConfirmationCardId)
         assertFalse(controller.state.isRevealed)
 
+        // Real backgrounding (onPause/onStop) dismisses the confirmation dialog cleanly.
+        controller.onAppBackgrounded()
+        assertNull(controller.state.deleteConfirmationCardId)
+        assertFalse(controller.state.isRevealed)
+
+        // Re-reveal and request delete confirmation to test cancellation path.
+        val revealGenConfirm = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGenConfirm, sampleDetails())
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
+        assertEquals("card-1", controller.state.deleteConfirmationCardId)
+
         // Cancelling confirmation leaves the card centered and locked with no return window.
         controller.cancelDeleteConfirmation()
         assertNull(controller.state.deleteConfirmationCardId)
         assertEquals("card-1", controller.state.centeredCardId)
         assertFalse(controller.state.isRevealed)
 
+        // Cannot begin delete authentication without explicit confirmation.
+        assertNull(controller.beginDeleteAuthentication("card-1"))
+
         // Confirming delete after fresh reveal or resumed return window requires fresh auth.
-        assertTrue(controller.requestDeleteConfirmation("card-1") == false)
+        assertFalse(controller.requestDeleteConfirmation("card-1"))
         val revealGen2 = controller.beginAuthentication("card-1")!!
         controller.onAuthenticationSucceeded(revealGen2, sampleDetails())
         controller.onAppBackgrounded()
         nowMs = 10_000L
         controller.onAppResumed()
         assertTrue(controller.state.isRevealed)
+        assertNull(controller.beginDeleteAuthentication("card-1"))
         assertTrue(controller.requestDeleteConfirmation("card-1"))
+        assertNull(controller.beginDeleteAuthentication("card-2"))
 
         val deleteGenCancel = controller.beginDeleteAuthentication("card-1")!!
         assertNull(controller.state.deleteConfirmationCardId)
@@ -387,7 +403,11 @@ class RevealSessionControllerTest {
         assertEquals(RevealStatusNotice.DELETE_CANCELLED, controller.state.statusNotice)
         assertFalse(controller.completeDeleteAuthentication(deleteGenCancel, "card-1"))
 
-        // Failed delete auth leaves card intact and locked.
+        // Failed delete auth leaves card intact and locked (requires fresh reveal + confirmation).
+        assertNull(controller.beginDeleteAuthentication("card-1"))
+        val revealGen3 = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGen3, sampleDetails())
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
         val deleteGenFail = controller.beginDeleteAuthentication("card-1")!!
         controller.onDeleteAuthenticationFailed(deleteGenFail, RevealStatusNotice.DELETE_FAILED)
         assertFalse(controller.state.isAuthenticatingForDelete)
@@ -398,24 +418,42 @@ class RevealSessionControllerTest {
 
     @Test
     fun deleteAuthenticationAuthorizesOnceAndScreenOffInvalidatesConfirmationAndInFlightAuth() {
-        val controller = RevealSessionController()
+        var nowMs = 0L
+        val controller = RevealSessionController(elapsedRealtimeMs = { nowMs })
         controller.openCard("card-1")
         val revealGen = controller.beginAuthentication("card-1")!!
         controller.onAuthenticationSucceeded(revealGen, sampleDetails())
 
+        // Opening overflow menu after inactivity expiry locks instead of extending reveal.
+        nowMs = RevealSessionController.INACTIVITY_TIMEOUT_MS
+        controller.setOverflowMenuOpen(true)
+        assertFalse(controller.state.isRevealed)
+        controller.onWindowFocusLost()
+        assertFalse(controller.state.isRevealed)
+
         // Screen off closes confirmation dialog and locks immediately.
+        val revealGenConfirm = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGenConfirm, sampleDetails())
         assertTrue(controller.requestDeleteConfirmation("card-1"))
         controller.onScreenOff()
         assertNull(controller.state.deleteConfirmationCardId)
         assertFalse(controller.state.isRevealed)
+        assertNull(controller.beginDeleteAuthentication("card-1"))
 
         // Screen off invalidates in-flight delete authentication.
+        val revealGenStale = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGenStale, sampleDetails())
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
         val staleDeleteGen = controller.beginDeleteAuthentication("card-1")!!
         controller.onScreenOff()
         assertFalse(controller.state.isAuthenticatingForDelete)
         assertFalse(controller.completeDeleteAuthentication(staleDeleteGen, "card-1"))
+        assertNull(controller.beginDeleteAuthentication("card-1"))
 
         // Matching generation authorizes the exact card once; wrong card and duplicate callbacks are rejected.
+        val revealGenValid = controller.beginAuthentication("card-1")!!
+        controller.onAuthenticationSucceeded(revealGenValid, sampleDetails())
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
         val validDeleteGen = controller.beginDeleteAuthentication("card-1")!!
         assertFalse(controller.completeDeleteAuthentication(validDeleteGen, "card-2"))
         assertTrue(controller.state.isAuthenticatingForDelete)
@@ -423,13 +461,16 @@ class RevealSessionControllerTest {
         assertFalse(controller.state.isAuthenticatingForDelete)
         assertFalse(controller.completeDeleteAuthentication(validDeleteGen, "card-1"))
 
-        // Beginning delete directly while revealed also hides details immediately and rejects stale reveal callbacks.
+        // Attempting delete directly while revealed without confirmation is rejected.
         val revealGen2 = controller.beginAuthentication("card-1")!!
         controller.onAuthenticationSucceeded(revealGen2, sampleDetails())
-        val deleteWhileRevealed = controller.beginDeleteAuthentication("card-1")!!
+        assertNull(controller.beginDeleteAuthentication("card-1"))
+        assertTrue(controller.state.isRevealed)
+        assertTrue(controller.requestDeleteConfirmation("card-1"))
+        val deleteAfterConfirm = controller.beginDeleteAuthentication("card-1")!!
         assertFalse(controller.state.isRevealed)
         controller.onAuthenticationSucceeded(revealGen2, sampleDetails())
         assertFalse(controller.state.isRevealed)
-        assertTrue(controller.completeDeleteAuthentication(deleteWhileRevealed, "card-1"))
+        assertTrue(controller.completeDeleteAuthentication(deleteAfterConfirm, "card-1"))
     }
 }

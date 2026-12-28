@@ -24,9 +24,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.geeb.wallet.data.EncryptedBlob
-import dev.geeb.wallet.data.FrontCipher
-import dev.geeb.wallet.data.PaymentKeyProtector
 import dev.geeb.wallet.data.WalletRepository
 import dev.geeb.wallet.demo.DemoCards
 import dev.geeb.wallet.model.CardFront
@@ -43,15 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.security.KeyPairGenerator
-import java.security.SecureRandom
-import java.security.spec.MGF1ParameterSpec
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.OAEPParameterSpec
-import javax.crypto.spec.PSource
-import javax.crypto.spec.SecretKeySpec
 
 @RunWith(AndroidJUnit4::class)
 class CardNetworkUiTest {
@@ -90,7 +79,8 @@ class CardNetworkUiTest {
             composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Auto Visa")
             composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789010")
             assertPreviewNetwork(CardNetwork.VISA)
-            composeRule.onNodeWithText("Suggested offline from card number").assertIsDisplayed()
+            composeRule.onNodeWithTag("input_card_network").performScrollTo()
+            composeRule.onNodeWithText("Suggested offline from card number").performScrollTo().assertIsDisplayed()
 
             // Verify all 8 network options exist in the picker.
             composeRule.onNodeWithTag("input_card_network").performScrollTo().performClick()
@@ -112,7 +102,8 @@ class CardNetworkUiTest {
             composeRule.onNodeWithTag("input_card_network").performScrollTo().performClick()
             composeRule.onNodeWithTag("card_network_option_${CardNetwork.MASTERCARD.name}").performScrollTo().performClick()
             assertPreviewNetwork(CardNetwork.MASTERCARD)
-            composeRule.onNodeWithText("Selected manually").assertIsDisplayed()
+            composeRule.onNodeWithTag("input_card_network").performScrollTo()
+            composeRule.onNodeWithText("Selected manually").performScrollTo().assertIsDisplayed()
 
             // Editing digits after manual override must NOT overwrite the manual selection.
             composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextClearance()
@@ -179,12 +170,11 @@ class CardNetworkUiTest {
                 composeRule.onNodeWithTag("card_front_${card.id}").performTouchInput {
                     click(percentOffset(0.5f, peekY))
                 }
-                val centeredDescription = composeRule.onNodeWithTag("centered_card_front")
-                    .assertIsDisplayed()
-                    .fetchSemanticsNode()
-                    .config.getOrNull(SemanticsProperties.ContentDescription)
-                    ?.joinToString(" ")
-                    .orEmpty()
+                val centeredDescription = collectSemanticsStrings(
+                    composeRule.onNodeWithTag("centered_card_front")
+                        .assertIsDisplayed()
+                        .fetchSemanticsNode(),
+                ).joinToString(" ")
                 assertTrue(
                     "Centered front for ${card.label} should describe ${card.network.displayName}: '$centeredDescription'",
                     centeredDescription.contains(card.network.displayName),
@@ -249,49 +239,5 @@ class CardNetworkUiTest {
             "Expected preview description to contain '${expected.displayName}', got '$previewDescription'",
             previewDescription.contains(expected.displayName),
         )
-    }
-
-    private class InMemoryFrontCipher(
-        private val keyBytes: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) },
-    ) : FrontCipher {
-        override fun encrypt(plaintext: ByteArray): EncryptedBlob {
-            val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
-            return EncryptedBlob(iv = iv, ciphertext = cipher.doFinal(plaintext))
-        }
-
-        override fun decrypt(blob: EncryptedBlob): ByteArray {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, blob.iv))
-            return cipher.doFinal(blob.ciphertext)
-        }
-    }
-
-    private class InMemoryPaymentKeyProtector : PaymentKeyProtector {
-        private val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-
-        private fun oaepSpec() = OAEPParameterSpec(
-            "SHA-256",
-            "MGF1",
-            MGF1ParameterSpec.SHA1,
-            PSource.PSpecified.DEFAULT,
-        )
-
-        override fun ensureReadyForEncryption() = Unit
-
-        override fun wrapDek(dek: ByteArray): ByteArray =
-            Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").run {
-                init(Cipher.ENCRYPT_MODE, keyPair.public, oaepSpec())
-                doFinal(dek)
-            }
-
-        override fun prepareDecryptCipher(): Cipher =
-            Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").apply {
-                init(Cipher.DECRYPT_MODE, keyPair.private, oaepSpec())
-            }
-
-        override fun unwrapDek(wrappedDek: ByteArray, unlockedCipher: Cipher): ByteArray =
-            unlockedCipher.doFinal(wrappedDek)
     }
 }

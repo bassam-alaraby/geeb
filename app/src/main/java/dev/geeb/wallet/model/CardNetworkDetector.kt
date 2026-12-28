@@ -13,7 +13,7 @@ fun detectCardNetwork(rawNumber: String): CardNetwork? {
 
     // Meeza (Egypt national payment scheme): conservative EBC BIN range 507803–507810.
     // Other Meeza BINs remain selectable manually in the picker.
-    if (digits.length >= 6 && digits.substring(0, 6).toInt() in 507803..507810) {
+    if (digits.hasPrefixIn(6, 507803..507810)) {
         return CardNetwork.MEEZA
     }
 
@@ -26,7 +26,7 @@ fun detectCardNetwork(rawNumber: String): CardNetwork? {
         return CardNetwork.UNION_PAY
     }
 
-    if (digits.length >= 4 && digits.substring(0, 4).toInt() in 3528..3589) {
+    if (digits.hasPrefixIn(4, 3528..3589)) {
         return CardNetwork.JCB
     }
 
@@ -45,14 +45,17 @@ fun detectCardNetwork(rawNumber: String): CardNetwork? {
     return null
 }
 
+private fun String.hasPrefixIn(prefixLength: Int, range: IntRange): Boolean =
+    length >= prefixLength && substring(0, prefixLength).toInt() in range
+
 private fun isDiscoverPrefix(digits: String): Boolean {
-    if (digits.length >= 6 && digits.substring(0, 6).toInt() in 622126..622925) return true
+    if (digits.hasPrefixIn(6, 622126..622925)) return true
     if (digits.startsWith("6011")) return true
-    if (digits.length >= 3 && digits.substring(0, 3).toInt() in 644..649) return true
+    if (digits.hasPrefixIn(3, 644..649)) return true
     return digits.startsWith("65")
 }
 
 private fun isMastercardPrefix(digits: String): Boolean {
-    if (digits.length >= 2 && digits.substring(0, 2).toInt() in 51..55) return true
-    return digits.length >= 4 && digits.substring(0, 4).toInt() in 2221..2720
+    if (digits.hasPrefixIn(2, 51..55)) return true
+    return digits.hasPrefixIn(4, 2221..2720)
 }

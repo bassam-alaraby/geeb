@@ -3,12 +3,14 @@ package dev.geeb.wallet
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.onRoot
 import org.junit.Assert.assertFalse
 
 internal fun ComposeContentTestRule.assertNoPaymentLeak(vararg forbiddenSubstrings: String) {
-    val strings = collectSemanticsStrings(onRoot().fetchSemanticsNode())
+    val strings = onAllNodes(isRoot())
+        .fetchSemanticsNodes()
+        .flatMap(::collectSemanticsStrings)
     for (value in strings) {
         for (forbidden in forbiddenSubstrings) {
             assertFalse(

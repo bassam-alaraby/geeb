@@ -68,7 +68,11 @@ class RevealSessionController(
     }
 
     fun setOverflowMenuOpen(isOpen: Boolean) {
-        isOverflowMenuOpen = isOpen && state.isRevealed
+        isOverflowMenuOpen = if (isOpen) {
+            recordUserInteraction()
+        } else {
+            false
+        }
     }
 
     fun beginAuthentication(cardId: String): Long? {
@@ -100,19 +104,7 @@ class RevealSessionController(
         if (state.centeredCardId != cardId || !state.isRevealed) {
             return false
         }
-        authGeneration += 1L
-        pendingCardId = null
-        pendingDeleteCardId = null
-        isOverflowMenuOpen = false
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            isAuthenticatingForDelete = false,
-            deleteConfirmationCardId = cardId,
-            statusNotice = null,
-            resumedFromBackground = false,
-        )
+        resetToLocked(deleteConfirmationCardId = cardId)
         return true
     }
 
@@ -124,6 +116,7 @@ class RevealSessionController(
     fun beginDeleteAuthentication(cardId: String): Long? {
         if (
             state.centeredCardId != cardId ||
+            state.deleteConfirmationCardId != cardId ||
             state.isAuthenticating ||
             state.isAuthenticatingForDelete
         ) {
@@ -154,46 +147,18 @@ class RevealSessionController(
         ) {
             return false
         }
-        pendingDeleteCardId = null
-        isOverflowMenuOpen = false
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            isAuthenticatingForDelete = false,
-            deleteConfirmationCardId = null,
-            statusNotice = null,
-            resumedFromBackground = false,
-        )
+        resetToLocked(bumpAuthGeneration = false)
         return true
     }
 
     fun onDeleteAuthenticationCancelled(generation: Long) {
         if (generation != authGeneration || !state.isAuthenticatingForDelete) return
-        pendingDeleteCardId = null
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            isAuthenticatingForDelete = false,
-            deleteConfirmationCardId = null,
-            statusNotice = RevealStatusNotice.DELETE_CANCELLED,
-            resumedFromBackground = false,
-        )
+        resetToLocked(statusNotice = RevealStatusNotice.DELETE_CANCELLED, bumpAuthGeneration = false)
     }
 
     fun onDeleteAuthenticationFailed(generation: Long, notice: RevealStatusNotice) {
         if (generation != authGeneration || !state.isAuthenticatingForDelete) return
-        pendingDeleteCardId = null
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            isAuthenticatingForDelete = false,
-            deleteConfirmationCardId = null,
-            statusNotice = notice,
-            resumedFromBackground = false,
-        )
+        resetToLocked(statusNotice = notice, bumpAuthGeneration = false)
     }
 
     fun onAuthenticationSucceeded(generation: Long, details: CardPaymentDetails) {
@@ -219,64 +184,30 @@ class RevealSessionController(
 
     fun onAuthenticationCancelled(generation: Long) {
         if (generation != authGeneration) return
-        pendingCardId = null
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            statusNotice = RevealStatusNotice.AUTH_CANCELLED,
-            resumedFromBackground = false,
-        )
+        resetToLocked(statusNotice = RevealStatusNotice.AUTH_CANCELLED, bumpAuthGeneration = false)
     }
 
     fun onAuthenticationFailed(generation: Long, notice: RevealStatusNotice) {
         if (generation != authGeneration) return
-        pendingCardId = null
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            statusNotice = notice,
-            resumedFromBackground = false,
-        )
+        resetToLocked(statusNotice = notice, bumpAuthGeneration = false)
     }
 
     fun showNotice(notice: RevealStatusNotice) {
-        authGeneration += 1L
-        pendingCardId = null
-        pendingDeleteCardId = null
-        isOverflowMenuOpen = false
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            isAuthenticatingForDelete = false,
-            deleteConfirmationCardId = null,
-            statusNotice = notice,
-            resumedFromBackground = false,
-        )
+        resetToLocked(statusNotice = notice)
     }
 
     fun lockImmediately() {
-        authGeneration += 1L
-        pendingCardId = null
-        pendingDeleteCardId = null
-        isOverflowMenuOpen = false
-        clearSessionTimers()
-        state = state.copy(
-            revealedDetails = null,
-            isAuthenticating = false,
-            isAuthenticatingForDelete = false,
-            deleteConfirmationCardId = null,
-            statusNotice = null,
-            resumedFromBackground = false,
-        )
+        resetToLocked()
     }
 
     fun onWindowFocusLost() {
-        // Keep the revealed card open while its own overflow DropdownMenu popup holds window focus.
-        // Real pause/stop events still hide details immediately via onAppBackgrounded().
+        // Keep the revealed card open while its own overflow DropdownMenu popup holds window focus,
+        // and keep the already-locked delete confirmation dialog open while it holds window focus.
+        // Tradeoff: another in-window popup/overlay taking focus without triggering onPause() could
+        // temporarily defer locking while the menu is open; real pause/stop events still lock and
+        // dismiss immediately via onAppBackgrounded().
         if (isOverflowMenuOpen && state.isRevealed) return
+        if (state.deleteConfirmationCardId != null && !state.isRevealed) return
         onAppBackgrounded()
     }
 
@@ -285,8 +216,6 @@ class RevealSessionController(
         // Keep an active system auth prompt alive for device-credential fallback UI;
         // nothing sensitive is revealed while authenticating.
         if ((state.isAuthenticating || state.isAuthenticatingForDelete) && !state.isRevealed) return
-        // Keep the already-locked delete confirmation dialog open across dialog focus loss.
-        if (state.deleteConfirmationCardId != null && !state.isRevealed) return
         // Preserve the original background and interaction timestamps across repeated pause/stop callbacks.
         if (suspendedSession != null && !state.isRevealed) return
 
@@ -298,9 +227,6 @@ class RevealSessionController(
                 lockImmediately()
                 return
             }
-            authGeneration += 1L
-            pendingCardId = null
-            pendingDeleteCardId = null
             suspendedSession = SuspendedRevealSession(
                 cardId = details.cardId,
                 details = details,
@@ -308,14 +234,7 @@ class RevealSessionController(
                 lastInteractionAtMs = lastInteraction,
             )
             lastInteractionAtMs = null
-            state = state.copy(
-                revealedDetails = null,
-                isAuthenticating = false,
-                isAuthenticatingForDelete = false,
-                deleteConfirmationCardId = null,
-                statusNotice = null,
-                resumedFromBackground = false,
-            )
+            resetToLocked(clearTimers = false)
         } else {
             lockImmediately()
         }
@@ -350,18 +269,23 @@ class RevealSessionController(
         }
     }
 
-    fun recordUserInteraction() {
-        if (!state.isRevealed) return
+    /**
+     * Extends the inactivity deadline if the card is still actively revealed.
+     * Returns true when the card remains revealed after recording the interaction, or false if locked.
+     */
+    fun recordUserInteraction(): Boolean {
+        if (!state.isRevealed) return false
         val now = elapsedRealtimeMs()
         val last = lastInteractionAtMs
         if (isInactivityExpired(now, last)) {
             lockImmediately()
-            return
+            return false
         }
         if (now != last) {
             lastInteractionAtMs = now
             state = state.copy(interactionVersion = state.interactionVersion + 1L)
         }
+        return true
     }
 
     fun remainingInactivityMs(): Long? {
@@ -392,6 +316,31 @@ class RevealSessionController(
         isOverflowMenuOpen = false
         clearSessionTimers()
         state = RevealSessionState()
+    }
+
+    private fun resetToLocked(
+        statusNotice: RevealStatusNotice? = null,
+        deleteConfirmationCardId: String? = null,
+        bumpAuthGeneration: Boolean = true,
+        clearTimers: Boolean = true,
+    ) {
+        if (bumpAuthGeneration) {
+            authGeneration += 1L
+        }
+        pendingCardId = null
+        pendingDeleteCardId = null
+        isOverflowMenuOpen = false
+        if (clearTimers) {
+            clearSessionTimers()
+        }
+        state = state.copy(
+            revealedDetails = null,
+            isAuthenticating = false,
+            isAuthenticatingForDelete = false,
+            deleteConfirmationCardId = deleteConfirmationCardId,
+            statusNotice = statusNotice,
+            resumedFromBackground = false,
+        )
     }
 
     private fun isInactivityExpired(now: Long, last: Long?): Boolean =

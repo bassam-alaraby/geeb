@@ -141,7 +141,7 @@ fun CardBackView(
                 .background(brush = palette.backgroundBrush)
                 .border(width = 1.dp, color = borderColor, shape = shape)
                 .testTag("revealed_card_back")
-                .semantics {
+                .semantics(mergeDescendants = true) {
                     contentDescription = accessibleDescription
                 },
         ) {

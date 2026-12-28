@@ -8,14 +8,31 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import androidx.annotation.StringRes
+import dev.geeb.wallet.R
 import dev.geeb.wallet.model.CardPaymentDetails
 import java.util.UUID
 
-enum class CardCopyField {
-    NUMBER,
-    EXPIRY,
-    CARDHOLDER_NAME,
-    CVV,
+enum class CardCopyField(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val confirmedMessageRes: Int,
+) {
+    NUMBER(
+        labelRes = R.string.card_back_number_label,
+        confirmedMessageRes = R.string.copy_confirmed_number,
+    ),
+    EXPIRY(
+        labelRes = R.string.card_back_expiry_label,
+        confirmedMessageRes = R.string.copy_confirmed_expiry,
+    ),
+    CARDHOLDER_NAME(
+        labelRes = R.string.card_back_cardholder_label,
+        confirmedMessageRes = R.string.copy_confirmed_cardholder,
+    ),
+    CVV(
+        labelRes = R.string.card_back_cvv_label,
+        confirmedMessageRes = R.string.copy_confirmed_cvv,
+    ),
 }
 
 interface SecureClipboardBackend {
@@ -51,19 +68,12 @@ class SecureClipboardController(
     private val backend: SecureClipboardBackend,
     private val scheduler: ClipboardCleanupScheduler,
     private val tokenGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val labelProvider: (CardCopyField) -> String = ::defaultClipLabel,
+    private val labelProvider: (CardCopyField) -> String = CardCopyField::name,
 ) {
     companion object {
         const val CLEANUP_DELAY_MS = 30_000L
         const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         const val EXTRA_COPY_TOKEN = "dev.geeb.wallet.extra.CLIP_TOKEN"
-
-        private fun defaultClipLabel(field: CardCopyField): String = when (field) {
-            CardCopyField.NUMBER -> "Card number"
-            CardCopyField.EXPIRY -> "Expiry"
-            CardCopyField.CARDHOLDER_NAME -> "Cardholder name"
-            CardCopyField.CVV -> "CVV"
-        }
     }
 
     fun copy(field: CardCopyField, rawValue: String?): Boolean {

@@ -465,18 +465,19 @@ fun WalletScreen(
                             stateDescription = centeredStateDescription
                         },
                 ) {
-                    if (activeCardRevealed && activeRevealedDetails != null) {
+                    if (activeCardRevealed) {
                         val handleCopyField: ((CardCopyField) -> Unit)? = onCopyField?.let { copy ->
                             { field ->
-                                val value = activeRevealedDetails.valueForCopy(field)
-                                if (value != null) {
-                                    revealController.recordUserInteraction()
-                                    val copied = copy(field, value)
-                                    copyFeedback = CopyFeedbackState(
-                                        field = if (copied) field else null,
-                                        failed = !copied,
-                                        version = (copyFeedback?.version ?: 0L) + 1L,
-                                    )
+                                if (revealController.recordUserInteraction()) {
+                                    val value = activeRevealedDetails.valueForCopy(field)
+                                    if (value != null) {
+                                        val copied = copy(field, value)
+                                        copyFeedback = CopyFeedbackState(
+                                            field = if (copied) field else null,
+                                            failed = !copied,
+                                            version = (copyFeedback?.version ?: 0L) + 1L,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -555,7 +556,7 @@ fun WalletScreen(
                                 val messageRes = if (feedback.failed) {
                                     R.string.copy_failed
                                 } else {
-                                    feedback.field?.confirmedMessageRes()
+                                    feedback.field?.confirmedMessageRes
                                 }
                                 if (messageRes != null) {
                                     Surface(
@@ -628,13 +629,6 @@ fun WalletScreen(
             }
         }
     }
-}
-
-private fun CardCopyField.confirmedMessageRes(): Int = when (this) {
-    CardCopyField.NUMBER -> R.string.copy_confirmed_number
-    CardCopyField.EXPIRY -> R.string.copy_confirmed_expiry
-    CardCopyField.CARDHOLDER_NAME -> R.string.copy_confirmed_cardholder
-    CardCopyField.CVV -> R.string.copy_confirmed_cvv
 }
 
 private fun RevealStatusNotice.messageRes(): Int = when (this) {
