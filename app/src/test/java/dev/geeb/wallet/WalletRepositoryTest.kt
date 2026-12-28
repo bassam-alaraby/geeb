@@ -392,6 +392,159 @@ class WalletRepositoryTest {
     }
 
     @Test
+    fun deletesOnlyTargetCardAcrossRestartWithoutTouchingPaymentKeyOrV1Envelopes() {
+        val dir = tempFolder.newFolder("wallet-delete")
+        val frontCipher = FakeFrontCipher()
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, frontCipher, paymentProtector)
+
+        val v1Card = repo.saveCard(
+            NewCardInput(
+                label = "Legacy Card",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+            ),
+        )
+        val v2ToDelete = repo.saveCard(
+            NewCardInput(
+                label = "Delete Me",
+                number = "5555444433332222",
+                expiryMonth = 12,
+                expiryYear = 28,
+                cardholderName = "Amira Hassan",
+                cvv = "007",
+            ),
+        )
+
+        // Replace v1Card's envelope with a legacy v1 payment record while keeping v2ToDelete intact.
+        val v1Plaintext = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1)
+                out.writeUTF("4000123456789001")
+                out.writeInt(8)
+                out.writeInt(29)
+            }
+            baos.toByteArray()
+        }
+        val v1Envelope = PaymentEnvelopeCipher.encrypt(
+            cardId = v1Card.id,
+            plaintext = v1Plaintext,
+            wrapDek = paymentProtector::wrapDek,
+        )
+        val currentPayments = dir.resolve("wallet_payments.enc").readBytes()
+        val parsedPayments = java.io.DataInputStream(java.io.ByteArrayInputStream(currentPayments)).use { input ->
+            assertEquals(1, input.readInt()) // PAYMENTS_FORMAT_VERSION
+            val count = input.readInt()
+            assertEquals(2, count)
+            val map = LinkedHashMap<String, dev.geeb.wallet.security.EncryptedPaymentEnvelope>()
+            repeat(count) {
+                val id = input.readUTF()
+                val version = input.readInt()
+                val wrappedDek = ByteArray(input.readInt()).also { input.readFully(it) }
+                val iv = ByteArray(input.readInt()).also { input.readFully(it) }
+                val ct = ByteArray(input.readInt()).also { input.readFully(it) }
+                map[id] = dev.geeb.wallet.security.EncryptedPaymentEnvelope(version, wrappedDek, iv, ct)
+            }
+            map
+        }
+        parsedPayments[v1Card.id] = v1Envelope
+        val mixedFileBytes = ByteArrayOutputStream().use { baos ->
+            DataOutputStream(baos).use { out ->
+                out.writeInt(1)
+                out.writeInt(parsedPayments.size)
+                for ((id, env) in parsedPayments) {
+                    out.writeUTF(id)
+                    out.writeInt(env.version)
+                    out.writeInt(env.wrappedDek.size)
+                    out.write(env.wrappedDek)
+                    out.writeInt(env.iv.size)
+                    out.write(env.iv)
+                    out.writeInt(env.ciphertext.size)
+                    out.write(env.ciphertext)
+                }
+            }
+            baos.toByteArray()
+        }
+        dir.resolve("wallet_payments.enc").writeBytes(mixedFileBytes)
+
+        assertTrue(repo.deleteCard(v2ToDelete.id))
+        assertEquals(
+            "Deleting a card must not touch the payment wrapping key",
+            0,
+            paymentProtector.paymentAccessCount,
+        )
+        assertFalse(repo.deleteCard("missing-card-id"))
+
+        val restarted = WalletRepository(dir, frontCipher, paymentProtector)
+        assertEquals(listOf(v1Card), restarted.loadFronts())
+        assertThrows(WalletStorageException.PaymentRecordMissing::class.java) {
+            restarted.decryptPaymentDetails(v2ToDelete.id, restarted.prepareRevealCipher())
+        }
+
+        val surviving = restarted.decryptPaymentDetails(v1Card.id, restarted.prepareRevealCipher())
+        assertEquals("4000123456789001", surviving.number)
+        assertEquals(8, surviving.expiryMonth)
+        assertEquals(29, surviving.expiryYear)
+        assertNull(surviving.cardholderName)
+        assertNull(surviving.cvv)
+
+        // Deleting the last remaining card leaves an empty wallet across restart.
+        assertTrue(restarted.deleteCard(v1Card.id))
+        assertTrue(WalletRepository(dir, frontCipher, paymentProtector).loadFronts().isEmpty())
+    }
+
+    @Test
+    fun rollsBackPaymentEnvelopeWhenFrontWriteFailsDuringDelete() {
+        val dir = tempFolder.newFolder("wallet-delete-rollback")
+        var failNextEncrypt = false
+        val delegateCipher = FakeFrontCipher()
+        val flakyFrontCipher = object : FrontCipher {
+            override fun encrypt(plaintext: ByteArray): EncryptedBlob {
+                if (failNextEncrypt) throw WalletStorageException.KeyUnavailable()
+                return delegateCipher.encrypt(plaintext)
+            }
+
+            override fun decrypt(blob: EncryptedBlob): ByteArray = delegateCipher.decrypt(blob)
+        }
+        val paymentProtector = FakePaymentKeyProtector()
+        val repo = WalletRepository(dir, flakyFrontCipher, paymentProtector)
+
+        val first = repo.saveCard(
+            NewCardInput(
+                label = "Keep One",
+                number = "4000123456789001",
+                expiryMonth = 8,
+                expiryYear = 29,
+            ),
+        )
+        val second = repo.saveCard(
+            NewCardInput(
+                label = "Keep Two",
+                number = "5555444433332222",
+                expiryMonth = 12,
+                expiryYear = 28,
+            ),
+        )
+
+        failNextEncrypt = true
+        assertThrows(WalletStorageException.KeyUnavailable::class.java) {
+            repo.deleteCard(first.id)
+        }
+
+        val restarted = WalletRepository(dir, delegateCipher, paymentProtector)
+        assertEquals(listOf(first, second), restarted.loadFronts())
+        assertEquals(
+            "4000123456789001",
+            restarted.decryptPaymentDetails(first.id, restarted.prepareRevealCipher()).number,
+        )
+        assertEquals(
+            "5555444433332222",
+            restarted.decryptPaymentDetails(second.id, restarted.prepareRevealCipher()).number,
+        )
+    }
+
+    @Test
     fun persistsAllCardNetworksAndManualOverridesAcrossColdStart() {
         val dir = tempFolder.newFolder("wallet-networks")
         val frontCipher = FakeFrontCipher()

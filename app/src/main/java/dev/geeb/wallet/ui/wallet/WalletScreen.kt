@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -126,6 +127,7 @@ fun WalletScreen(
     revealController: RevealSessionController = remember { RevealSessionController() },
     onRequestFlipCard: ((CardFront) -> Unit)? = null,
     onCopyField: ((CardCopyField, String) -> Boolean)? = null,
+    onRequestDeleteCard: ((CardFront) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
@@ -149,6 +151,14 @@ fun WalletScreen(
             startSlotRect = slotRectsInRoot[current.cardId] ?: current.startSlotRect,
             isClosing = true,
         )
+    }
+
+    LaunchedEffect(inspection?.cardId, displayedCards) {
+        val current = inspection ?: return@LaunchedEffect
+        if (displayedCards.none { it.id == current.cardId }) {
+            revealController.closeCard()
+            inspection = null
+        }
     }
 
     LaunchedEffect(inspection?.cardId, inspection?.isClosing) {
@@ -232,6 +242,7 @@ fun WalletScreen(
     val progress = transition.value
     val density = LocalDensity.current
     val canFlipActiveCard = activeCard != null && !isDemoMode && onRequestFlipCard != null
+    val canDeleteActiveCard = canFlipActiveCard && onRequestDeleteCard != null
     val activeRevealedDetails = if (
         canFlipActiveCard &&
         revealState.revealedDetails?.cardId == activeCard?.id
@@ -473,6 +484,16 @@ fun WalletScreen(
                             card = activeCard,
                             details = activeRevealedDetails,
                             onCopyField = handleCopyField,
+                            onDeleteClick = if (canDeleteActiveCard) {
+                                { revealController.requestDeleteConfirmation(activeCard.id) }
+                            } else {
+                                null
+                            },
+                            onMenuExpandedChange = if (canDeleteActiveCard) {
+                                revealController::setOverflowMenuOpen
+                            } else {
+                                null
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer { rotationY = 180f },
@@ -507,7 +528,7 @@ fun WalletScreen(
                         if (canFlipActiveCard && activeRevealedDetails == null && inspection?.isClosing == false) {
                             Button(
                                 onClick = { onRequestFlipCard?.invoke(activeCard) },
-                                enabled = !revealState.isAuthenticating,
+                                enabled = !revealState.isAuthenticating && !revealState.isAuthenticatingForDelete,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -566,6 +587,44 @@ fun WalletScreen(
                         )
                     }
                 }
+                val deleteTargetCard = revealState.deleteConfirmationCardId?.let { id ->
+                    if (!isDemoMode && onRequestDeleteCard != null) {
+                        ownerCards.firstOrNull { it.id == id }
+                    } else {
+                        null
+                    }
+                }
+                if (deleteTargetCard != null) {
+                    AlertDialog(
+                        onDismissRequest = { revealController.cancelDeleteConfirmation() },
+                        title = {
+                            Text(text = stringResource(R.string.delete_card_dialog_title, deleteTargetCard.label))
+                        },
+                        text = {
+                            Text(text = stringResource(R.string.delete_card_dialog_body, deleteTargetCard.label))
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = { onRequestDeleteCard?.invoke(deleteTargetCard) },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                                modifier = Modifier.testTag("delete_card_confirm_button"),
+                            ) {
+                                Text(text = stringResource(R.string.action_delete))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { revealController.cancelDeleteConfirmation() },
+                                modifier = Modifier.testTag("delete_card_cancel_button"),
+                            ) {
+                                Text(text = stringResource(R.string.action_cancel))
+                            }
+                        },
+                        modifier = Modifier.testTag("delete_card_confirmation_dialog"),
+                    )
+                }
             }
         }
     }
@@ -581,6 +640,8 @@ private fun CardCopyField.confirmedMessageRes(): Int = when (this) {
 private fun RevealStatusNotice.messageRes(): Int = when (this) {
     RevealStatusNotice.AUTH_CANCELLED -> R.string.reveal_notice_cancelled
     RevealStatusNotice.AUTH_FAILED -> R.string.reveal_notice_failed
+    RevealStatusNotice.DELETE_CANCELLED -> R.string.delete_notice_cancelled
+    RevealStatusNotice.DELETE_FAILED -> R.string.delete_notice_failed
     RevealStatusNotice.SECURE_AUTH_UNAVAILABLE -> R.string.reveal_notice_auth_unavailable
     RevealStatusNotice.KEY_INVALIDATED -> R.string.reveal_notice_key_invalidated
     RevealStatusNotice.KEY_UNAVAILABLE -> R.string.reveal_notice_key_unavailable

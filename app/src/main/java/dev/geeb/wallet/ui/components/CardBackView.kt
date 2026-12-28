@@ -16,9 +16,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +62,8 @@ fun CardBackView(
     card: CardFront,
     details: CardPaymentDetails,
     onCopyField: ((CardCopyField) -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null,
+    onMenuExpandedChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = cardPaletteFor(card.colorArgb)
@@ -63,6 +73,18 @@ fun CardBackView(
     val stripeColor = if (palette.isDarkCard) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.20f)
     val shape = RoundedCornerShape(CardCornerRadius)
     val hapticFeedback = LocalHapticFeedback.current
+
+    var menuExpanded by remember(card.id) { mutableStateOf(false) }
+    fun updateMenuExpanded(expanded: Boolean) {
+        menuExpanded = expanded
+        onMenuExpandedChange?.invoke(expanded)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            onMenuExpandedChange?.invoke(false)
+        }
+    }
 
     val formattedNumber = details.formattedNumber()
     val formattedExpiry = details.formattedExpiry()
@@ -110,97 +132,59 @@ fun CardBackView(
     }
 
     Box(
-        modifier = modifier
-            .aspectRatio(CARD_ASPECT_RATIO)
-            .clip(shape)
-            .background(brush = palette.backgroundBrush)
-            .border(width = 1.dp, color = borderColor, shape = shape)
-            .testTag("revealed_card_back")
-            .semantics {
-                contentDescription = accessibleDescription
-            },
+        modifier = modifier.aspectRatio(CARD_ASPECT_RATIO),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .background(stripeColor),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = card.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = mutedContentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(brush = palette.backgroundBrush)
+                .border(width = 1.dp, color = borderColor, shape = shape)
+                .testTag("revealed_card_back")
+                .semantics {
+                    contentDescription = accessibleDescription
+                },
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .background(stripeColor),
                 )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = card.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = mutedContentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (onDeleteClick != null) Modifier.padding(end = 40.dp) else Modifier,
+                    )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .copyableField(
-                                field = CardCopyField.NUMBER,
-                                testTag = "copy_card_number",
-                                actionLabel = copyNumberLabel,
-                            ),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.card_back_number_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = mutedContentColor,
-                            )
-                            if (onCopyField != null) {
-                                CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
-                            }
-                        }
-                        Text(
-                            text = formattedNumber,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("card_back_number"),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.copyableField(
-                                field = CardCopyField.EXPIRY,
-                                testTag = "copy_card_expiry",
-                                actionLabel = copyExpiryLabel,
-                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .copyableField(
+                                    field = CardCopyField.NUMBER,
+                                    testTag = "copy_card_number",
+                                    actionLabel = copyNumberLabel,
+                                ),
                         ) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = stringResource(R.string.card_back_expiry_label),
+                                    text = stringResource(R.string.card_back_number_label),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = mutedContentColor,
                                 )
@@ -209,91 +193,186 @@ fun CardBackView(
                                 }
                             }
                             Text(
-                                text = formattedExpiry,
+                                text = formattedNumber,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = FontFamily.Monospace,
+                                    fontSize = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = contentColor,
-                                modifier = Modifier.testTag("card_back_expiry"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("card_back_number"),
                             )
                         }
 
-                        if (cvv != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                                horizontalAlignment = Alignment.End,
                                 modifier = Modifier.copyableField(
-                                    field = CardCopyField.CVV,
-                                    testTag = "copy_card_cvv",
-                                    actionLabel = copyCvvLabel,
+                                    field = CardCopyField.EXPIRY,
+                                    testTag = "copy_card_expiry",
+                                    actionLabel = copyExpiryLabel,
                                 ),
                             ) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (onCopyField != null) {
-                                        CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
-                                    }
                                     Text(
-                                        text = stringResource(R.string.card_back_cvv_label),
+                                        text = stringResource(R.string.card_back_expiry_label),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = mutedContentColor,
                                     )
+                                    if (onCopyField != null) {
+                                        CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                                    }
                                 }
                                 Text(
-                                    text = cvv,
+                                    text = formattedExpiry,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFeatureSettings = "tnum",
                                     ),
                                     color = contentColor,
-                                    modifier = Modifier.testTag("card_back_cvv"),
+                                    modifier = Modifier.testTag("card_back_expiry"),
                                 )
                             }
-                        }
-                    }
 
-                    if (cardholderName != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .copyableField(
-                                    field = CardCopyField.CARDHOLDER_NAME,
-                                    testTag = "copy_cardholder_name",
-                                    actionLabel = copyCardholderLabel,
-                                ),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.card_back_cardholder_label),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = mutedContentColor,
-                            )
-                            Text(
-                                text = cardholderName,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = contentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            if (cvv != null) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier.copyableField(
+                                        field = CardCopyField.CVV,
+                                        testTag = "copy_card_cvv",
+                                        actionLabel = copyCvvLabel,
+                                    ),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (onCopyField != null) {
+                                            CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.card_back_cvv_label),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = mutedContentColor,
+                                        )
+                                    }
+                                    Text(
+                                        text = cvv,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = contentColor,
+                                        modifier = Modifier.testTag("card_back_cvv"),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (cardholderName != null) {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("card_back_cardholder_name"),
-                            )
-                            if (onCopyField != null) {
-                                CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                                    .fillMaxWidth()
+                                    .copyableField(
+                                        field = CardCopyField.CARDHOLDER_NAME,
+                                        testTag = "copy_cardholder_name",
+                                        actionLabel = copyCardholderLabel,
+                                    ),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.card_back_cardholder_label),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedContentColor,
+                                )
+                                Text(
+                                    text = cardholderName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("card_back_cardholder_name"),
+                                )
+                                if (onCopyField != null) {
+                                    CopyGlyph(color = mutedContentColor.copy(alpha = 0.8f))
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        if (onDeleteClick != null) {
+            val moreOptionsLabel = stringResource(R.string.card_back_more_options)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 34.dp, end = 8.dp),
+            ) {
+                IconButton(
+                    onClick = { updateMenuExpanded(true) },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("card_back_overflow_menu")
+                        .semantics { contentDescription = moreOptionsLabel },
+                ) {
+                    OverflowDotsIcon(
+                        color = contentColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { updateMenuExpanded(false) },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(text = stringResource(R.string.action_delete)) },
+                        onClick = {
+                            updateMenuExpanded(false)
+                            onDeleteClick()
+                        },
+                        modifier = Modifier.testTag("card_back_menu_delete"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverflowDotsIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val radius = 1.6.dp.toPx()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val spacing = 5.dp.toPx()
+        drawCircle(color = color, radius = radius, center = Offset(cx, cy - spacing))
+        drawCircle(color = color, radius = radius, center = Offset(cx, cy))
+        drawCircle(color = color, radius = radius, center = Offset(cx, cy + spacing))
     }
 }
 
