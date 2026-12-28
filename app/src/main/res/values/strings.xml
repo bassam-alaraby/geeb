@@ -156,9 +156,6 @@
     <string name="visibility_field_cardholder_hint">Stays visible on the unlocked card back when turned off</string>
     <string name="visibility_auth_prompt_title">Update card visibility</string>
     <string name="visibility_auth_prompt_subtitle">Verify to apply card visibility changes</string>
-    <string name="visibility_auth_prompt_clear_names">Verify to hide cardholder names on fronts</string>
-    <string name="visibility_auth_prompt_sync_single">Verify to show cardholder name for %1$s</string>
-    <string name="visibility_auth_prompt_sync_progress">Verify card %1$d of %2$d to show cardholder names</string>
     <string name="visibility_notice_cancelled">Card visibility settings were not changed.</string>
     <string name="visibility_notice_failed">Verification failed. Settings were not changed.</string>
     <string name="visibility_notice_auth_unavailable">Set up a device screen lock to change card visibility.</string>

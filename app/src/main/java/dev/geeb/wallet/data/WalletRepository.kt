@@ -118,7 +118,6 @@ class WalletRepository(
 
     fun saveCard(
         input: NewCardInput,
-        showCardholderNameOnFront: Boolean = false,
     ): CardFront = synchronized(lock) {
         // Fail closed before touching disk or creating keys.
         paymentKeyProtector.ensureReadyForEncryption()
@@ -137,7 +136,7 @@ class WalletRepository(
             label = input.label,
             network = input.network,
             colorArgb = input.colorArgb,
-            cardholderName = if (showCardholderNameOnFront) normalizedCardholderName else null,
+            cardholderName = normalizedCardholderName,
             tags = normalizedTags,
         )
 
@@ -152,7 +151,6 @@ class WalletRepository(
     fun updateCard(
         cardId: String,
         input: NewCardInput,
-        showCardholderNameOnFront: Boolean = false,
     ): CardFront? = synchronized(lock) {
         val existingFronts = loadFronts()
         val existingIndex = existingFronts.indexOfFirst { it.id == cardId }
@@ -173,7 +171,7 @@ class WalletRepository(
             label = input.label,
             network = input.network,
             colorArgb = input.colorArgb,
-            cardholderName = if (showCardholderNameOnFront) normalizedCardholderName else null,
+            cardholderName = normalizedCardholderName,
             tags = normalizedTags,
         )
 
@@ -380,15 +378,8 @@ class WalletRepository(
     }
 
     /**
-     * Decrypts only the normalized optional cardholder name for a single card without returning
-     * card number, expiry date, or CVV to callers.
-     */
-    fun decryptCardholderName(cardId: String, unlockedCipher: Cipher): String? =
-        normalizeCardholderName(decryptPaymentDetails(cardId, unlockedCipher).cardholderName)
-
-    /**
-     * Stores normalized cardholder names in encrypted card fronts after the owner authenticates
-     * to enable showing cardholder names on fronts. Payment envelopes remain untouched.
+     * Stores normalized cardholder names in encrypted card fronts (for example, to backfill legacy
+     * cards when flipped once). Payment envelopes remain untouched.
      */
     fun applyCardholderNamesOnFronts(namesByCardId: Map<String, String?>): List<CardFront> = synchronized(lock) {
         val existingFronts = loadFronts()
@@ -404,27 +395,6 @@ class WalletRepository(
                 } else {
                     front
                 }
-            }
-        }
-        if (changed) {
-            writeFrontsAtomically(updatedFronts)
-        }
-        updatedFronts
-    }
-
-    /**
-     * Removes cardholder names from encrypted card fronts while keeping encrypted payment
-     * envelopes intact so saved names remain visible on the authenticated card back.
-     */
-    fun clearCardholderNamesOnFronts(): List<CardFront> = synchronized(lock) {
-        val existingFronts = loadFronts()
-        var changed = false
-        val updatedFronts = existingFronts.map { front ->
-            if (front.cardholderName != null) {
-                changed = true
-                front.copy(cardholderName = null)
-            } else {
-                front
             }
         }
         if (changed) {

@@ -49,6 +49,13 @@ class WalletCardVisibilityTest {
 
     private class ScriptedUiAuthenticator : CardAuthenticator {
         var nextResult: (Cipher?) -> DeviceAuthResult = { cipher -> DeviceAuthResult.Succeeded(cipher) }
+        var cryptoCallCount: Int = 0
+        var nonCryptoCallCount: Int = 0
+
+        fun resetCounts() {
+            cryptoCallCount = 0
+            nonCryptoCallCount = 0
+        }
 
         override fun authenticate(
             title: String,
@@ -56,6 +63,7 @@ class WalletCardVisibilityTest {
             decryptCipher: Cipher?,
             onResult: (DeviceAuthResult) -> Unit,
         ) {
+            cryptoCallCount += 1
             onResult(nextResult(decryptCipher))
         }
 
@@ -64,6 +72,7 @@ class WalletCardVisibilityTest {
             subtitle: String,
             onResult: (DeviceAuthResult) -> Unit,
         ) {
+            nonCryptoCallCount += 1
             onResult(nextResult(null))
         }
     }
@@ -71,9 +80,6 @@ class WalletCardVisibilityTest {
     private val prompts = VisibilityPromptText(
         title = "Update card visibility",
         subtitleGeneral = "Verify to apply card visibility changes",
-        subtitleClearNames = "Verify to hide cardholder names on fronts",
-        subtitleSyncSingleCard = "Verify to show cardholder name for %s",
-        subtitleSyncCardProgress = "Verify card %d of %d to show cardholder names",
     )
 
     @Test
@@ -118,10 +124,8 @@ class WalletCardVisibilityTest {
         var visibility by mutableStateOf(store.load())
 
         val coordinator = CardVisibilityCoordinator(
-            repository = repo,
             visibilityStore = store,
             isSecureAuthAvailable = { true },
-            requiresPerOperationAuth = false,
             authenticator = authenticator,
             prompts = prompts,
             onStateApplied = { nextVisibility, updatedFronts ->
@@ -206,11 +210,14 @@ class WalletCardVisibilityTest {
             composeRule.onNodeWithTag("settings_visibility_notice").assertIsDisplayed()
             assertTrue(store.load().showChip)
 
-            // 3. Approve enabling Cardholder Name.
+            // 3. Approve enabling Cardholder Name: exactly 1 non-crypto prompt for multiple cards.
+            authenticator.resetCounts()
             authenticator.nextResult = { cipher -> DeviceAuthResult.Succeeded(cipher) }
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").assertIsOn()
             assertTrue(store.load().showCardholderName)
+            assertEquals(1, authenticator.nonCryptoCallCount)
+            assertEquals(0, authenticator.cryptoCallCount)
 
             composeRule.onNodeWithTag("settings_back").performClick()
             assertDescendantCount("card_front_${expiredCard.id}", "card_front_cardholder", 1)
@@ -223,8 +230,9 @@ class WalletCardVisibilityTest {
             composeRule.assertNoPaymentLeak(*forbidden)
             closeCenteredCard()
 
-            // 4. Turn off label, network logo, chip, tags, and cardholder name.
+            // 4. Turn off label, network logo, chip, tags, and cardholder name (1 prompt each).
             composeRule.onNodeWithTag("settings_button").performClick()
+            authenticator.resetCounts()
             listOf(
                 "visibility_toggle_card_label",
                 "visibility_toggle_network_logo",
@@ -235,6 +243,8 @@ class WalletCardVisibilityTest {
                 composeRule.onNodeWithTag(tag).performScrollTo().performClick()
                 composeRule.onNodeWithTag(tag).assertIsOff()
             }
+            assertEquals(5, authenticator.nonCryptoCallCount)
+            assertEquals(0, authenticator.cryptoCallCount)
 
             // Simulate cold start reload from disk.
             val reloadedVisibility = CardVisibilityStore(storageDir).load()
@@ -244,7 +254,13 @@ class WalletCardVisibilityTest {
             assertFalse(reloadedVisibility.showChip)
             assertFalse(reloadedVisibility.showTags)
             assertFalse(reloadedVisibility.showCardholderName)
-            assertTrue(reloadedCards.all { it.cardholderName == null })
+            // Name stays encrypted in wallet_fronts.enc while hidden from UI/semantics.
+            assertEquals("Amira Hassan", reloadedCards.first { it.id == expiredCard.id }.cardholderName)
+            val diskBytes = storageDir.listFiles().orEmpty()
+                .joinToString("\n") { it.readBytes().toString(Charsets.ISO_8859_1) }
+            assertFalse(diskBytes.contains("Amira Hassan"))
+            assertFalse(diskBytes.contains("4000123456789010"))
+            assertFalse(diskBytes.contains("432"))
 
             composeRule.onNodeWithTag("settings_back").performClick()
             composeRule.runOnIdle {
@@ -253,15 +269,16 @@ class WalletCardVisibilityTest {
             }
             composeRule.waitForIdle()
 
-            // Stacked front hides all toggled fields.
+            // Stacked front hides all toggled fields and excludes cardholder name from semantics.
             listOf(expiredCard.id, namelessCard.id).forEach { cardId ->
                 assertDescendantCount("card_front_$cardId", "card_front_label", 0)
                 assertDescendantCount("card_front_$cardId", "card_front_network", 0)
                 assertDescendantCount("card_front_$cardId", "card_front_chip", 0)
                 assertDescendantCount("card_front_$cardId", "card_front_tags", 0)
                 assertDescendantCount("card_front_$cardId", "card_front_cardholder", 0)
+                assertCardExcludes(cardId, "Amira Hassan")
             }
-            composeRule.assertNoPaymentLeak(*forbidden)
+            composeRule.assertNoPaymentLeak(*forbidden, "Amira Hassan")
 
             // Centered front hides all toggled fields too, while authenticated back still shows name & expiry warning.
             openCard(expiredCard.id)
@@ -270,16 +287,19 @@ class WalletCardVisibilityTest {
             assertDescendantCount("centered_card_front", "card_front_chip", 0)
             assertDescendantCount("centered_card_front", "card_front_tags", 0)
             assertDescendantCount("centered_card_front", "card_front_cardholder", 0)
-            composeRule.assertNoPaymentLeak(*forbidden)
+            composeRule.assertNoPaymentLeak(*forbidden, "Amira Hassan")
 
             composeRule.onNodeWithTag("flip_card_button").performClick()
             composeRule.onNodeWithTag("card_back_cardholder_name", useUnmergedTree = true).assertIsDisplayed()
             composeRule.onNodeWithTag("card_back_expired_badge", useUnmergedTree = true).assertIsDisplayed()
             closeCenteredCard()
 
-            // 5. Re-enabling Cardholder Name restores the preserved name on the front.
+            // 5. Re-enabling Cardholder Name restores the preserved name immediately with 1 prompt.
             composeRule.onNodeWithTag("settings_button").performClick()
+            authenticator.resetCounts()
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
+            assertEquals(1, authenticator.nonCryptoCallCount)
+            assertEquals(0, authenticator.cryptoCallCount)
             composeRule.onNodeWithTag("settings_back").performClick()
             assertDescendantCount("card_front_${expiredCard.id}", "card_front_cardholder", 1)
             assertCardContains(expiredCard.id, "Amira Hassan")

@@ -1,14 +1,9 @@
 package dev.geeb.wallet
 
 import dev.geeb.wallet.data.CardVisibilityStore
-import dev.geeb.wallet.data.EncryptedBlob
-import dev.geeb.wallet.data.FrontCipher
-import dev.geeb.wallet.data.PaymentKeyProtector
-import dev.geeb.wallet.data.WalletRepository
-import dev.geeb.wallet.data.WalletStorageException
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardFrontVisibility
-import dev.geeb.wallet.model.NewCardInput
+import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.security.CardAuthenticator
 import dev.geeb.wallet.security.CardVisibilityCoordinator
 import dev.geeb.wallet.security.DeviceAuthResult
@@ -17,84 +12,25 @@ import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.security.VisibilityStatusNotice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.security.KeyPairGenerator
-import java.security.SecureRandom
-import java.security.spec.MGF1ParameterSpec
 import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.OAEPParameterSpec
-import javax.crypto.spec.PSource
-import javax.crypto.spec.SecretKeySpec
 
 class CardVisibilityCoordinatorTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private class TestFrontCipher : FrontCipher {
-        private val keyBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        override fun encrypt(plaintext: ByteArray): EncryptedBlob {
-            val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
-            return EncryptedBlob(iv = iv, ciphertext = cipher.doFinal(plaintext))
-        }
-
-        override fun decrypt(blob: EncryptedBlob): ByteArray {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, blob.iv))
-            return cipher.doFinal(blob.ciphertext)
-        }
-    }
-
-    private class TestPaymentKeyProtector(
-        private val secureAuthAvailable: Boolean = true,
-    ) : PaymentKeyProtector {
-        private val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-        var prepareDecryptCount: Int = 0
-
-        private fun oaepSpec() = OAEPParameterSpec(
-            "SHA-256",
-            "MGF1",
-            MGF1ParameterSpec.SHA1,
-            PSource.PSpecified.DEFAULT,
-        )
-
-        override fun ensureReadyForEncryption() {
-            if (!secureAuthAvailable) throw WalletStorageException.SecureAuthUnavailable()
-        }
-
-        override fun wrapDek(dek: ByteArray): ByteArray =
-            Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").run {
-                init(Cipher.ENCRYPT_MODE, keyPair.public, oaepSpec())
-                doFinal(dek)
-            }
-
-        override fun prepareDecryptCipher(): Cipher {
-            prepareDecryptCount += 1
-            if (!secureAuthAvailable) throw WalletStorageException.SecureAuthUnavailable()
-            return Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").apply {
-                init(Cipher.DECRYPT_MODE, keyPair.private, oaepSpec())
-            }
-        }
-
-        override fun unwrapDek(wrappedDek: ByteArray, unlockedCipher: Cipher): ByteArray =
-            unlockedCipher.doFinal(wrappedDek)
-    }
-
     private class ScriptedAuthenticator(
-        private val responses: ArrayDeque<(Cipher?) -> DeviceAuthResult> = ArrayDeque(),
+        private val responses: ArrayDeque<() -> DeviceAuthResult> = ArrayDeque(),
     ) : CardAuthenticator {
         val cryptoCalls = mutableListOf<String>()
         val nonCryptoCalls = mutableListOf<String>()
 
-        fun enqueue(handler: (Cipher?) -> DeviceAuthResult) {
+        fun enqueue(handler: () -> DeviceAuthResult) {
             responses.addLast(handler)
         }
 
@@ -106,7 +42,7 @@ class CardVisibilityCoordinatorTest {
         ) {
             cryptoCalls += subtitle
             val next = responses.removeFirstOrNull() ?: error("No scripted auth response")
-            onResult(next(decryptCipher))
+            onResult(next())
         }
 
         override fun authenticateWithoutCrypto(
@@ -116,38 +52,36 @@ class CardVisibilityCoordinatorTest {
         ) {
             nonCryptoCalls += subtitle
             val next = responses.removeFirstOrNull() ?: error("No scripted auth response")
-            onResult(next(null))
+            onResult(next())
         }
     }
 
     private val prompts = VisibilityPromptText(
         title = "Update card visibility",
         subtitleGeneral = "Verify to apply card visibility changes",
-        subtitleClearNames = "Verify to hide cardholder names on fronts",
-        subtitleSyncSingleCard = "Verify to show cardholder name for %s",
-        subtitleSyncCardProgress = "Verify card %d of %d to show cardholder names",
+    )
+
+    private fun sampleCard(id: String, name: String? = "Amira Hassan") = CardFront(
+        id = id,
+        label = "Card $id",
+        network = CardNetwork.VISA,
+        colorArgb = 0xFF1B5E3FL,
+        cardholderName = name,
     )
 
     @Test
     fun retainsOldSettingsWhenAuthIsCancelledOrFailedOrUnavailable() {
         val dir = tempFolder.newFolder("vis-auth-fail")
-        val repo = WalletRepository(dir, TestFrontCipher(), TestPaymentKeyProtector())
         val store = CardVisibilityStore(dir)
         val auth = ScriptedAuthenticator()
         var currentVisibility = store.load()
-        var currentFronts = emptyList<CardFront>()
 
         val coordinator = CardVisibilityCoordinator(
-            repository = repo,
             visibilityStore = store,
             isSecureAuthAvailable = { true },
-            requiresPerOperationAuth = true,
             authenticator = auth,
             prompts = prompts,
-            onStateApplied = { visibility, updatedFronts ->
-                currentVisibility = visibility
-                if (updatedFronts != null) currentFronts = updatedFronts
-            },
+            onStateApplied = { visibility, _ -> currentVisibility = visibility },
         )
 
         auth.enqueue { DeviceAuthResult.Cancelled }
@@ -155,7 +89,7 @@ class CardVisibilityCoordinatorTest {
         coordinator.requestVisibilityChange(
             current = currentVisibility,
             requested = currentVisibility.copy(showChip = false),
-            cards = currentFronts,
+            cards = listOf(sampleCard("1"), sampleCard("2")),
             onResult = { notice = it },
         )
         assertEquals(VisibilityStatusNotice.AUTH_CANCELLED, notice)
@@ -166,18 +100,43 @@ class CardVisibilityCoordinatorTest {
         coordinator.requestVisibilityChange(
             current = currentVisibility,
             requested = currentVisibility.copy(showTags = false),
-            cards = currentFronts,
+            cards = listOf(sampleCard("1"), sampleCard("2")),
             onResult = { notice = it },
         )
         assertEquals(VisibilityStatusNotice.AUTH_FAILED, notice)
         assertTrue(store.load().showTags)
         assertTrue(currentVisibility.showTags)
 
+        // Cancel when turning Cardholder Name ON also retains OFF and never persists.
+        auth.enqueue { DeviceAuthResult.Cancelled }
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = currentVisibility.copy(showCardholderName = true),
+            cards = listOf(sampleCard("1"), sampleCard("2"), sampleCard("3")),
+            onResult = { notice = it },
+        )
+        assertEquals(VisibilityStatusNotice.AUTH_CANCELLED, notice)
+        assertFalse(store.load().showCardholderName)
+        assertFalse(currentVisibility.showCardholderName)
+
+        // Fail when turning Cardholder Name ON also retains OFF and resets isAuthenticating.
+        auth.enqueue { DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED) }
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = currentVisibility.copy(showCardholderName = true),
+            cards = listOf(sampleCard("1"), sampleCard("2"), sampleCard("3")),
+            onResult = { notice = it },
+        )
+        assertEquals(VisibilityStatusNotice.AUTH_FAILED, notice)
+        assertFalse(store.load().showCardholderName)
+        assertFalse(currentVisibility.showCardholderName)
+
+        assertEquals(4, auth.nonCryptoCalls.size)
+        assertTrue(auth.cryptoCalls.isEmpty())
+
         val unavailableCoordinator = CardVisibilityCoordinator(
-            repository = repo,
             visibilityStore = store,
             isSecureAuthAvailable = { false },
-            requiresPerOperationAuth = true,
             authenticator = auth,
             prompts = prompts,
             onStateApplied = { visibility, _ -> currentVisibility = visibility },
@@ -185,7 +144,7 @@ class CardVisibilityCoordinatorTest {
         unavailableCoordinator.requestVisibilityChange(
             current = currentVisibility,
             requested = currentVisibility.copy(showCardLabel = false),
-            cards = currentFronts,
+            cards = emptyList(),
             onResult = { notice = it },
         )
         assertEquals(VisibilityStatusNotice.SECURE_AUTH_UNAVAILABLE, notice)
@@ -194,129 +153,189 @@ class CardVisibilityCoordinatorTest {
     }
 
     @Test
-    fun enablesCardholderNameOnEmptyWalletWithoutTouchingPaymentKey() {
-        val dir = tempFolder.newFolder("vis-empty")
-        val paymentProtector = TestPaymentKeyProtector()
-        val repo = WalletRepository(dir, TestFrontCipher(), paymentProtector)
+    fun enablesAndDisablesCardholderNameWithExactlyOneNonCryptoPromptRegardlessOfCardCount() {
+        val dir = tempFolder.newFolder("vis-single-prompt")
         val store = CardVisibilityStore(dir)
         val auth = ScriptedAuthenticator()
         var currentVisibility = store.load()
+        var lastUpdatedFronts: List<CardFront>? = listOf(sampleCard("sentinel"))
 
         val coordinator = CardVisibilityCoordinator(
-            repository = repo,
             visibilityStore = store,
             isSecureAuthAvailable = { true },
-            requiresPerOperationAuth = true,
-            authenticator = auth,
-            prompts = prompts,
-            onStateApplied = { visibility, _ -> currentVisibility = visibility },
-        )
-
-        auth.enqueue { DeviceAuthResult.Succeeded(null) }
-        var notice: VisibilityStatusNotice? = VisibilityStatusNotice.AUTH_FAILED
-        coordinator.requestVisibilityChange(
-            current = currentVisibility,
-            requested = currentVisibility.copy(showCardholderName = true),
-            cards = emptyList(),
-            onResult = { notice = it },
-        )
-
-        assertNull(notice)
-        assertTrue(currentVisibility.showCardholderName)
-        assertTrue(store.load().showCardholderName)
-        assertEquals(0, paymentProtector.prepareDecryptCount)
-        assertEquals(1, auth.nonCryptoCalls.size)
-        assertTrue(auth.cryptoCalls.isEmpty())
-    }
-
-    @Test
-    fun perOperationAuthSyncsAllCardsOrAbortsCleanlyWhenSecondCardIsCancelled() {
-        val dir = tempFolder.newFolder("vis-per-op")
-        val paymentProtector = TestPaymentKeyProtector()
-        val repo = WalletRepository(dir, TestFrontCipher(), paymentProtector)
-        val store = CardVisibilityStore(dir)
-        val auth = ScriptedAuthenticator()
-
-        val cardOne = repo.saveCard(
-            NewCardInput(
-                label = "Card One",
-                number = "4000123456789001",
-                expiryMonth = 8,
-                expiryYear = 29,
-                cardholderName = "Amira Hassan",
-            ),
-        )
-        val cardTwo = repo.saveCard(
-            NewCardInput(
-                label = "Card Two",
-                number = "5555444433339002",
-                expiryMonth = 12,
-                expiryYear = 28,
-                cardholderName = null,
-            ),
-        )
-
-        var currentVisibility = store.load()
-        var currentFronts = listOf(cardOne, cardTwo)
-        val coordinator = CardVisibilityCoordinator(
-            repository = repo,
-            visibilityStore = store,
-            isSecureAuthAvailable = { true },
-            requiresPerOperationAuth = true,
             authenticator = auth,
             prompts = prompts,
             onStateApplied = { visibility, updatedFronts ->
                 currentVisibility = visibility
-                if (updatedFronts != null) currentFronts = updatedFronts
+                lastUpdatedFronts = updatedFronts
             },
         )
 
-        // Cancel on second card: nothing persisted and first card stays null on front.
-        auth.enqueue { cipher ->
-            assertNotNull(cipher)
-            DeviceAuthResult.Succeeded(cipher)
+        val cardSets = listOf(
+            emptyList(),
+            listOf(sampleCard("1")),
+            listOf(sampleCard("1"), sampleCard("2", null), sampleCard("3", "Karim Nabil")),
+        )
+
+        cardSets.forEach { cards ->
+            auth.nonCryptoCalls.clear()
+            auth.cryptoCalls.clear()
+
+            // Turn ON: exactly 1 non-crypto prompt.
+            auth.enqueue { DeviceAuthResult.Succeeded(null) }
+            var notice: VisibilityStatusNotice? = VisibilityStatusNotice.AUTH_FAILED
+            coordinator.requestVisibilityChange(
+                current = currentVisibility,
+                requested = currentVisibility.copy(showCardholderName = true),
+                cards = cards,
+                onResult = { notice = it },
+            )
+            assertNull(notice)
+            assertTrue(currentVisibility.showCardholderName)
+            assertTrue(store.load().showCardholderName)
+            assertNull(lastUpdatedFronts)
+            assertEquals("Expected 1 non-crypto prompt for ${cards.size} card(s)", 1, auth.nonCryptoCalls.size)
+            assertTrue("Must never invoke crypto prompt", auth.cryptoCalls.isEmpty())
+
+            // Turn OFF: exactly 1 non-crypto prompt, fronts untouched (updatedFronts == null).
+            auth.enqueue { DeviceAuthResult.Succeeded(null) }
+            lastUpdatedFronts = listOf(sampleCard("sentinel"))
+            coordinator.requestVisibilityChange(
+                current = currentVisibility,
+                requested = currentVisibility.copy(showCardholderName = false),
+                cards = cards,
+                onResult = { notice = it },
+            )
+            assertNull(notice)
+            assertFalse(currentVisibility.showCardholderName)
+            assertFalse(store.load().showCardholderName)
+            assertNull(lastUpdatedFronts)
+            assertEquals("Expected 2 total non-crypto prompts (ON + OFF) for ${cards.size} card(s)", 2, auth.nonCryptoCalls.size)
+            assertTrue("Must never invoke crypto prompt", auth.cryptoCalls.isEmpty())
         }
-        auth.enqueue { DeviceAuthResult.Cancelled }
+    }
+
+    @Test
+    fun resetsAuthenticatingStateWhenAuthenticatorThrowsSynchronously() {
+        val dir = tempFolder.newFolder("vis-throw")
+        val store = CardVisibilityStore(dir)
+        var shouldThrow = true
+        val flakyAuth = object : CardAuthenticator {
+            override fun authenticate(
+                title: String,
+                subtitle: String,
+                decryptCipher: Cipher?,
+                onResult: (DeviceAuthResult) -> Unit,
+            ) = error("Must not call crypto authenticate")
+
+            override fun authenticateWithoutCrypto(
+                title: String,
+                subtitle: String,
+                onResult: (DeviceAuthResult) -> Unit,
+            ) {
+                if (shouldThrow) {
+                    throw IllegalStateException("Prompt launch failed")
+                }
+                onResult(DeviceAuthResult.Succeeded(null))
+            }
+        }
+        var currentVisibility = store.load()
+        val coordinator = CardVisibilityCoordinator(
+            visibilityStore = store,
+            isSecureAuthAvailable = { true },
+            authenticator = flakyAuth,
+            prompts = prompts,
+            onStateApplied = { visibility, _ -> currentVisibility = visibility },
+        )
+
         var notice: VisibilityStatusNotice? = null
         coordinator.requestVisibilityChange(
             current = currentVisibility,
             requested = currentVisibility.copy(showCardholderName = true),
-            cards = currentFronts,
+            cards = listOf(sampleCard("1"), sampleCard("2")),
             onResult = { notice = it },
         )
-        assertEquals(VisibilityStatusNotice.AUTH_CANCELLED, notice)
+        assertEquals(VisibilityStatusNotice.AUTH_FAILED, notice)
         assertFalse(store.load().showCardholderName)
-        assertTrue(repo.loadFronts().all { it.cardholderName == null })
 
-        // Approve both cards: syncs cardOne name and leaves cardTwo null.
-        auth.enqueue { cipher -> DeviceAuthResult.Succeeded(cipher) }
-        auth.enqueue { cipher -> DeviceAuthResult.Succeeded(cipher) }
+        // Subsequent request must not stay wedged with isAuthenticating = true.
+        shouldThrow = false
         coordinator.requestVisibilityChange(
             current = currentVisibility,
             requested = currentVisibility.copy(showCardholderName = true),
-            cards = currentFronts,
+            cards = listOf(sampleCard("1"), sampleCard("2")),
             onResult = { notice = it },
         )
         assertNull(notice)
         assertTrue(store.load().showCardholderName)
-        assertEquals("Amira Hassan", currentFronts.first { it.id == cardOne.id }.cardholderName)
-        assertNull(currentFronts.first { it.id == cardTwo.id }.cardholderName)
-        assertEquals("Amira Hassan", repo.loadFronts().first { it.id == cardOne.id }.cardholderName)
+        assertTrue(currentVisibility.showCardholderName)
+    }
 
-        // Turning OFF clears fronts with non-crypto prompt while preserving payment record.
-        auth.enqueue { DeviceAuthResult.Succeeded(null) }
+    @Test
+    fun ignoresReEntrantRequestsWhileAuthenticatingAndNoOpRequests() {
+        val dir = tempFolder.newFolder("vis-reentrant")
+        val store = CardVisibilityStore(dir)
+        var pendingCallback: ((DeviceAuthResult) -> Unit)? = null
+        var promptCount = 0
+        val deferredAuth = object : CardAuthenticator {
+            override fun authenticate(
+                title: String,
+                subtitle: String,
+                decryptCipher: Cipher?,
+                onResult: (DeviceAuthResult) -> Unit,
+            ) = error("Must not call crypto authenticate")
+
+            override fun authenticateWithoutCrypto(
+                title: String,
+                subtitle: String,
+                onResult: (DeviceAuthResult) -> Unit,
+            ) {
+                promptCount += 1
+                pendingCallback = onResult
+            }
+        }
+        var currentVisibility = store.load()
+        val coordinator = CardVisibilityCoordinator(
+            visibilityStore = store,
+            isSecureAuthAvailable = { true },
+            authenticator = deferredAuth,
+            prompts = prompts,
+            onStateApplied = { visibility, _ -> currentVisibility = visibility },
+        )
+
+        // No-op request does not prompt.
+        var noOpNotice: VisibilityStatusNotice? = VisibilityStatusNotice.AUTH_FAILED
         coordinator.requestVisibilityChange(
             current = currentVisibility,
-            requested = currentVisibility.copy(showCardholderName = false),
-            cards = currentFronts,
-            onResult = { notice = it },
+            requested = currentVisibility,
+            cards = listOf(sampleCard("1")),
+            onResult = { noOpNotice = it },
         )
-        assertNull(notice)
-        assertFalse(store.load().showCardholderName)
-        assertTrue(repo.loadFronts().all { it.cardholderName == null })
-        assertEquals(
-            "Amira Hassan",
-            repo.decryptPaymentDetails(cardOne.id, repo.prepareRevealCipher()).cardholderName,
+        assertNull(noOpNotice)
+        assertEquals(0, promptCount)
+
+        // Start a request and issue a second one before completion.
+        var firstNotice: VisibilityStatusNotice? = VisibilityStatusNotice.AUTH_FAILED
+        var secondNotice: VisibilityStatusNotice? = VisibilityStatusNotice.AUTH_FAILED
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = currentVisibility.copy(showCardholderName = true),
+            cards = listOf(sampleCard("1"), sampleCard("2")),
+            onResult = { firstNotice = it },
         )
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = currentVisibility.copy(showChip = false),
+            cards = listOf(sampleCard("1"), sampleCard("2")),
+            onResult = { secondNotice = it },
+        )
+        assertEquals(1, promptCount)
+        assertNull(secondNotice)
+
+        // Complete the first request.
+        pendingCallback?.invoke(DeviceAuthResult.Succeeded(null))
+        assertNull(firstNotice)
+        assertTrue(currentVisibility.showCardholderName)
+        assertTrue(currentVisibility.showChip)
     }
 }

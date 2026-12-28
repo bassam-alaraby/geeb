@@ -336,7 +336,7 @@ class WalletCardAppearanceTest {
                         ownerCards = repo.loadFronts(),
                         demoCards = DemoCards.entries,
                         visibility = visibility,
-                        onAddCard = { repo.saveCard(it, showCardholderNameOnFront = visibility.showCardholderName) },
+                        onAddCard = { repo.saveCard(it) },
                     )
                 }
             }

@@ -282,7 +282,19 @@ class WalletSaveAndRevealTest {
             activeRepo = WalletRepository(storageDir, frontCipher, paymentProtector)
             val restartedFronts = activeRepo.loadFronts()
             assertEquals(4, restartedFronts.size)
-            assertTrue(restartedFronts.all { it.cardholderName == null })
+            assertEquals(
+                listOf(null, "Amira Hassan", null, "Karim Nabil"),
+                restartedFronts.map { it.cardholderName },
+            )
+            // Disk files never contain plaintext cardholder names, numbers, expiry, or CVVs.
+            val diskBytes = storageDir.listFiles().orEmpty()
+                .joinToString("\n") { it.readBytes().toString(Charsets.ISO_8859_1) }
+            listOf(
+                "4000123456789001", "4000123456789002", "4000123456789003", "4000123456789004",
+                "Amira Hassan", "Karim Nabil", "007", "0123",
+            ).forEach { secret ->
+                assertFalse("Plaintext '$secret' leaked on disk", diskBytes.contains(secret))
+            }
             composeRule.runOnIdle { cards = restartedFronts }
             composeRule.waitForIdle()
 

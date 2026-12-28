@@ -87,17 +87,12 @@ class MainActivity : FragmentActivity() {
         themeMode = themePreferences.load()
         authenticator = AndroidBiometricCardAuthenticator(this)
         visibilityCoordinator = CardVisibilityCoordinator(
-            repository = repository,
             visibilityStore = visibilityStore,
             isSecureAuthAvailable = paymentKeyProtector::isSecureAuthAvailable,
-            requiresPerOperationAuth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
             authenticator = authenticator,
             prompts = VisibilityPromptText(
                 title = getString(R.string.visibility_auth_prompt_title),
                 subtitleGeneral = getString(R.string.visibility_auth_prompt_subtitle),
-                subtitleClearNames = getString(R.string.visibility_auth_prompt_clear_names),
-                subtitleSyncSingleCard = getString(R.string.visibility_auth_prompt_sync_single),
-                subtitleSyncCardProgress = getString(R.string.visibility_auth_prompt_sync_progress),
             ),
             onStateApplied = { updatedVisibility, updatedFronts ->
                 cardVisibility = updatedVisibility
@@ -139,17 +134,13 @@ class MainActivity : FragmentActivity() {
                     visibility = cardVisibility,
                     walletLoadError = walletLoadError,
                     onAddCard = { input ->
-                        val saved = repository.saveCard(
-                            input = input,
-                            showCardholderNameOnFront = cardVisibility.showCardholderName,
-                        )
+                        val saved = repository.saveCard(input = input)
                         ownerCards = ownerCards + saved
                     },
                     onUpdateCard = { cardId, input ->
                         val updated = repository.updateCard(
                             cardId = cardId,
                             input = input,
-                            showCardholderNameOnFront = cardVisibility.showCardholderName,
                         ) ?: throw WalletStorageException.PaymentRecordMissing(cardId)
                         ownerCards = ownerCards.map { card -> if (card.id == updated.id) updated else card }
                     },
@@ -282,6 +273,7 @@ class MainActivity : FragmentActivity() {
                             val unlockedCipher = result.unlockedCipher ?: repository.prepareRevealCipher()
                             val details = repository.decryptPaymentDetails(card.id, unlockedCipher)
                             revealController.onAuthenticationSucceeded(generation, details)
+                            backfillCardholderNameIfNeeded(card, details.cardholderName)
                         } catch (e: WalletStorageException) {
                             revealController.onAuthenticationFailed(generation, e.toRevealNotice())
                         } catch (_: Throwable) {
@@ -331,6 +323,16 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun backfillCardholderNameIfNeeded(card: CardFront, rawCardholderName: String?) {
+        val normalized = rawCardholderName?.trim()?.takeIf { it.isNotEmpty() }
+        if (card.cardholderName == normalized) return
+        runCatching {
+            repository.applyCardholderNamesOnFronts(mapOf(card.id to normalized))
+        }.onSuccess { updatedFronts ->
+            ownerCards = updatedFronts
         }
     }
 
