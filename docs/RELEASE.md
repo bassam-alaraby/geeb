@@ -18,8 +18,8 @@ first release is published, you can download the APK from
 ## Public releases on GitHub
 
 A maintainer can publish by pushing a `v*` tag such as `v0.1.0` or by
-running the **Release APK** workflow manually with an existing `v*` tag
-as input. Both triggers build the commit at the selected tag. Increase
+running **Release APK** from `main` and entering an existing `v*` tag.
+Both triggers build the commit at the selected tag. Increase
 `versionCode` in `app/build.gradle.kts` before tagging a new version, and
 use the same release signing key for every update. The workflow runs these
 steps.
@@ -32,8 +32,9 @@ steps.
    artifact, and creates or updates the GitHub Release for the tag with
    that asset attached. Re-running the workflow replaces the asset.
 
-Signing inputs come only from repository Actions secrets — never from git,
-and never printed in logs:
+Signing inputs are GitHub Actions secrets in the protected `release`
+environment. The environment allows deployments from the `main` branch
+and `v*` tags. Keep both secrets scoped to that environment.
 
 - `GEEB_KEYSTORE_BASE64` — the release keystore, base64-encoded; the
   workflow decodes it to a temporary file and removes it afterwards.

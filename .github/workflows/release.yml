@@ -19,6 +19,7 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    environment: release
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
     steps:
