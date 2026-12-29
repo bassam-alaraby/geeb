@@ -63,6 +63,8 @@ For a signed release build, see [docs/RELEASE.md](docs/RELEASE.md) (requires you
 
 `scripts/verify-apk.sh` fails the build check if forbidden permissions, backup enabled, or online/analytics SDK components appear in the APK. Never weaken this script to make a change pass.
 
+Run `python3 scripts/check-site.py` after editing the static landing page in `site/`. The check uses Python’s standard library and verifies local files and anchors, the expected outbound links, and local-only assets. For GitHub Pages, upload `site/` as the Pages artifact.
+
 ## Language and domain terms
 
 Write documentation and code comments in English. Use the terms in [GLOSSARY.md](GLOSSARY.md) consistently: **Card**, **Card label**, **Card front**, **Card back**, **Card network**, **Card type**, **Tag**, **Cardholder name**, **CVV**, **Return window**, and **Support link**.

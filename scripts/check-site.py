@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Check the static GitHub Pages source with the Python standard library."""
+
+import re
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+
+SITE = Path(__file__).resolve().parents[1] / "site"
+REPOSITORY = "https://github.com/bassam-alaraby/geeb"
+DOWNLOAD = f"{REPOSITORY}/releases/latest/download/geeb.apk"
+SUPPORT = "https://paypal.me/BsamAlAraby"
+EXTERNAL_LINKS = {
+    REPOSITORY,
+    DOWNLOAD,
+    SUPPORT,
+    f"{REPOSITORY}/blob/main/LICENSE",
+    f"{REPOSITORY}/blob/main/CONTRIBUTING.md",
+}
+CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)|@import\s+['\"]([^'\"]+)", re.I)
+SCRIPT_URL = re.compile(r"['\"`](?:https?:)?//", re.I)
+
+
+class LandingPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = set()
+        self.links = set()
+        self.references = set()
+        self.errors = []
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if "id" in attrs:
+            self.ids.add(attrs["id"])
+        if "ping" in attrs or tag in {"base", "iframe", "object", "embed", "style"}:
+            self.errors.append(f"Unexpected network-capable or inline markup: <{tag}>")
+        if tag == "script" and not attrs.get("src"):
+            self.errors.append("Expected scripts to be local files")
+        for name in ("href", "src", "poster"):
+            if value := attrs.get(name):
+                if tag == "a" and name == "href" and value in EXTERNAL_LINKS:
+                    self.links.add(value)
+                    if value == SUPPORT and (
+                        attrs.get("target") != "_blank"
+                        or not {"noopener", "noreferrer"} <= set((attrs.get("rel") or "").split())
+                    ):
+                        self.errors.append("Support must open in a new tab with noopener and noreferrer")
+                else:
+                    self.references.add(value)
+        for source in (attrs.get("srcset") or "").split(","):
+            if source.strip():
+                self.references.add(source.split()[0])
+
+
+def check_reference(value, source, page):
+    url = urlsplit(value)
+    relative = unquote(url.path)
+    if url.scheme or url.netloc or relative.startswith(("/", "\\")):
+        page.errors.append(f"{source.name}: expected a local relative reference, got {value}")
+        return
+    target = (source.parent / relative).resolve() if relative else source
+    if not target.is_relative_to(SITE) or not target.is_file():
+        page.errors.append(f"{source.name}: missing site file {value}")
+        return
+    if target == SITE / "index.html" and url.fragment and unquote(url.fragment) not in page.ids:
+        page.errors.append(f"{source.name}: missing page anchor {value}")
+    return target
+
+
+def main():
+    index = SITE / "index.html"
+    if not index.is_file():
+        sys.exit(f"Missing GitHub Pages entry point: {SITE.name}/index.html")
+
+    page = LandingPage()
+    page.feed(index.read_text(encoding="utf-8"))
+    page.close()
+    for link in sorted(EXTERNAL_LINKS - page.links):
+        page.errors.append(f"Missing expected link: {link}")
+    if not (SITE / ".nojekyll").is_file():
+        page.errors.append(f"Missing {SITE.name}/.nojekyll")
+
+    pending = [(value, index) for value in sorted(page.references)]
+    checked = set()
+    while pending:
+        value, source = pending.pop()
+        target = check_reference(value, source, page)
+        if target is None or target in checked:
+            continue
+        checked.add(target)
+        if target.suffix == ".css":
+            css = target.read_text(encoding="utf-8")
+            pending.extend(((url or imported).strip(), target) for url, imported in CSS_URL.findall(css))
+        if target.suffix == ".js" and SCRIPT_URL.search(target.read_text(encoding="utf-8")):
+            page.errors.append(f"{target.name}: unexpected external URL in script")
+
+    if page.errors:
+        sys.exit("\n".join(sorted(set(page.errors))))
+    print("PASS: GitHub Pages files, anchors, external links, and local-only assets verified.")
+
+
+if __name__ == "__main__":
+    main()
