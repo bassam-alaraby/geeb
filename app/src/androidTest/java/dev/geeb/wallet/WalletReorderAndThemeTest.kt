@@ -425,6 +425,7 @@ class WalletReorderAndThemeTest {
                     demoCards = DemoCards.entries,
                     onRenameTag = { _, _ -> RenameTagResult.NotFound },
                     onDeleteTag = { false },
+                    onThemeModeChange = {},
                     onOpenSupport = { supportClicks += 1 },
                 )
             }
@@ -432,12 +433,21 @@ class WalletReorderAndThemeTest {
 
         composeRule.onNodeWithTag("settings_button").performClick()
         composeRule.onNodeWithTag("settings_support_section").performScrollTo().assertIsDisplayed()
+        val themeTop = composeRule.onNodeWithTag("settings_theme_section").getUnclippedBoundsInRoot().top
+        val supportTop = composeRule.onNodeWithTag("settings_support_section").getUnclippedBoundsInRoot().top
+        assertTrue("Expected support section below theme section: $supportTop vs $themeTop", supportTop > themeTop)
         composeRule.onNodeWithText("Support Geeb").assertIsDisplayed()
         composeRule.onNodeWithText(
             "Supporting Geeb is completely optional and immediately opens PayPal in your browser outside the app. It does not unlock any features, and Geeb stays free and offline.",
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("support_on_paypal_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Support on PayPal").assertIsDisplayed()
+        val supportButtonDescription = composeRule.onNodeWithTag("support_on_paypal_button")
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(" ")
+            .orEmpty()
+        assertEquals("Support on PayPal", supportButtonDescription)
         composeRule.onNodeWithTag("support_on_paypal_button").performClick()
         assertEquals(1, supportClicks)
     }

@@ -26,6 +26,10 @@ Geeb must stay offline ([ADR-0001](docs/adr/0001-offline-only.md)):
 
 The optional **Support link** opens the device browser from an explicit user action; it does not give Geeb network access. Supporting Geeb unlocks no features.
 
+## Support / funding
+
+Support via [https://paypal.me/BsamAlAraby](https://paypal.me/BsamAlAraby) is completely optional and unlocks no features; Geeb stays free and offline for everyone.
+
 ## Build, test, and verification
 
 Run from the repository root:

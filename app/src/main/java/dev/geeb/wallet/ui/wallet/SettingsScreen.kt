@@ -140,9 +140,7 @@ fun SettingsScreen(
                             }
                         },
                     )
-                    Spacer(Modifier.height(8.dp))
-                    SettingsDivider()
-                    Spacer(Modifier.height(4.dp))
+                    SettingsSectionDivider()
                 }
 
                 Text(
@@ -255,9 +253,7 @@ fun SettingsScreen(
                 }
 
                 if (onThemeModeChange != null) {
-                    Spacer(Modifier.height(8.dp))
-                    SettingsDivider()
-                    Spacer(Modifier.height(4.dp))
+                    SettingsSectionDivider()
                     ThemeSettingsSection(
                         selectedMode = themeMode,
                         onSelectMode = onThemeModeChange,
@@ -265,9 +261,7 @@ fun SettingsScreen(
                 }
 
                 if (onOpenSupport != null) {
-                    Spacer(Modifier.height(8.dp))
-                    SettingsDivider()
-                    Spacer(Modifier.height(4.dp))
+                    SettingsSectionDivider()
                     SupportSettingsSection(onOpenSupport = onOpenSupport)
                 }
             }
@@ -628,6 +622,13 @@ private fun VisibilityToggleRow(
             enabled = enabled,
         )
     }
+}
+
+@Composable
+private fun SettingsSectionDivider() {
+    Spacer(Modifier.height(8.dp))
+    SettingsDivider()
+    Spacer(Modifier.height(4.dp))
 }
 
 @Composable

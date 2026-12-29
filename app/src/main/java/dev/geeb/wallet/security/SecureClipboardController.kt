@@ -1,5 +1,6 @@
 package dev.geeb.wallet.security
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -152,7 +153,9 @@ class AndroidSecureClipboardBackend(
         }
     }
 
+    @SuppressLint("NewApi")
     override fun clearClip(): Boolean {
+        // The sdkInt guard below protects the API-28 clearPrimaryClip() call.
         val manager = clipboardManager ?: return false
         return try {
             if (sdkInt >= Build.VERSION_CODES.P) {

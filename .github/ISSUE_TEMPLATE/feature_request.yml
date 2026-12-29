@@ -1,7 +1,7 @@
 name: Feature request
 description: Propose an improvement that keeps Geeb offline and private.
 title: "[Feature]: "
-labels: ["enhancement"]
+labels: ["needs-triage"]
 body:
   - type: markdown
     attributes:
