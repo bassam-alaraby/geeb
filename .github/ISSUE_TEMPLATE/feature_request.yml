@@ -1,0 +1,49 @@
+name: Feature request
+description: Propose an improvement that keeps Geeb offline and private.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Geeb is an offline wallet with no `INTERNET` permission, no analytics, no WebView, and no network libraries ([ADR-0001](../../docs/adr/0001-offline-only.md)). Proposals must respect those constraints and use Geeb's domain terms from [GLOSSARY.md](../../GLOSSARY.md).
+
+        **Use fictitious card data only** if you include examples. Never share real card numbers, expiry dates, CVVs, or cardholder names.
+  - type: checkboxes
+    id: safety-checks
+    attributes:
+      label: Safety and offline checks
+      description: Both checks are required before submitting.
+      options:
+        - label: I will use fictitious card data only (no real card, payment, or bank details) in examples and screenshots.
+          required: true
+        - label: My proposal preserves the offline constraints (no INTERNET permission, no analytics, no WebView, no network libraries, backups disabled).
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem are you trying to solve? Use fictitious data for any examples.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the feature in terms of Cards, Card fronts, Card backs, Tags, or other terms from GLOSSARY.md where relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: offline-impact
+    attributes:
+      label: How does this stay offline?
+      description: Explain how the feature works without network access, analytics, WebView, or backups, and note any trade-offs.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Other approaches or prior art you considered.
+    validations:
+      required: false
