@@ -11,10 +11,8 @@ internal fun writeFileAtomically(target: File, content: ByteArray) {
             out.fd.sync()
         }
         if (!tempFile.renameTo(target)) {
-            if (target.exists()) target.delete()
-            if (!tempFile.renameTo(target)) {
-                throw IOException("Failed to replace file atomically.")
-            }
+            // A failed replacement must leave the last good wallet intact.
+            throw IOException("Failed to replace file atomically.")
         }
     } catch (e: Throwable) {
         tempFile.delete()

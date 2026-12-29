@@ -104,6 +104,7 @@ import dev.geeb.wallet.model.NewCardInput
 import dev.geeb.wallet.model.detectCardNetwork
 import dev.geeb.wallet.model.normalizeTagList
 import dev.geeb.wallet.model.parseTagDraft
+import dev.geeb.wallet.model.paymentDigits
 import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.model.validateNewCardInput
 import dev.geeb.wallet.ui.components.CARD_COLOR_PRESETS
@@ -130,6 +131,7 @@ private const val MAX_CVV_DIGITS = 4
 fun AddCardScreen(
     onSaveCard: (NewCardInput) -> Unit,
     onClose: () -> Unit,
+    onInput: () -> Unit = {},
     initialInput: NewCardInput? = null,
     existingTags: List<String> = emptyList(),
     visibility: CardFrontVisibility = CardFrontVisibility(),
@@ -139,7 +141,7 @@ fun AddCardScreen(
     var numberDigits by remember(initialInput) { mutableStateOf(initialInput?.number.orEmpty()) }
     var expiryDigits by remember(initialInput) {
         mutableStateOf(
-            initialInput?.let { "%02d%02d".format(it.expiryMonth, it.expiryYear) }.orEmpty(),
+            initialInput?.let { "%02d%02d".format(java.util.Locale.ROOT, it.expiryMonth, it.expiryYear) }.orEmpty(),
         )
     }
     var cardholderName by remember(initialInput) { mutableStateOf(initialInput?.cardholderName.orEmpty()) }
@@ -312,6 +314,7 @@ fun AddCardScreen(
                 OutlinedTextField(
                     value = label,
                     onValueChange = {
+                        onInput()
                         label = it
                         if (CardValidationError.LABEL_REQUIRED in validationErrors) {
                             validationErrors = validationErrors - CardValidationError.LABEL_REQUIRED
@@ -347,7 +350,8 @@ fun AddCardScreen(
                 OutlinedTextField(
                     value = numberDigits,
                     onValueChange = { raw ->
-                        val digitsOnly = raw.filter { it in '0'..'9' }.take(MAX_NUMBER_DIGITS)
+                        onInput()
+                        val digitsOnly = paymentDigits(raw, MAX_NUMBER_DIGITS)
                         numberDigits = digitsOnly
                         if (!isNetworkManuallyOverridden) {
                             selectedNetwork = detectCardNetwork(digitsOnly) ?: CardNetwork.OTHER
@@ -440,7 +444,8 @@ fun AddCardScreen(
                 OutlinedTextField(
                     value = expiryDigits,
                     onValueChange = { raw ->
-                        val digitsOnly = raw.filter { it in '0'..'9' }.take(MAX_EXPIRY_DIGITS)
+                        onInput()
+                        val digitsOnly = paymentDigits(raw, MAX_EXPIRY_DIGITS)
                         expiryDigits = digitsOnly
                         if (CardValidationError.EXPIRY_INVALID in validationErrors) {
                             validationErrors = validationErrors - CardValidationError.EXPIRY_INVALID
@@ -468,7 +473,10 @@ fun AddCardScreen(
 
                 OutlinedTextField(
                     value = cardholderName,
-                    onValueChange = { cardholderName = it },
+                    onValueChange = {
+                        onInput()
+                        cardholderName = it
+                    },
                     label = { Text(stringResource(R.string.field_cardholder_name)) },
                     placeholder = { Text(stringResource(R.string.field_cardholder_name_placeholder)) },
                     supportingText = { Text(stringResource(R.string.field_cardholder_name_helper)) },
@@ -486,7 +494,8 @@ fun AddCardScreen(
                 OutlinedTextField(
                     value = cvvDigits,
                     onValueChange = { raw ->
-                        cvvDigits = raw.filter { it in '0'..'9' }.take(MAX_CVV_DIGITS)
+                        onInput()
+                        cvvDigits = paymentDigits(raw, MAX_CVV_DIGITS)
                         if (CardValidationError.CVV_INVALID in validationErrors) {
                             validationErrors = validationErrors - CardValidationError.CVV_INVALID
                         }
@@ -526,7 +535,10 @@ fun AddCardScreen(
                     ) {
                         OutlinedTextField(
                             value = tagDraft,
-                            onValueChange = { tagDraft = it },
+                            onValueChange = {
+                                onInput()
+                                tagDraft = it
+                            },
                             label = { Text(stringResource(R.string.field_tags)) },
                             placeholder = { Text(stringResource(R.string.field_tags_placeholder)) },
                             supportingText = { Text(stringResource(R.string.field_tags_helper)) },

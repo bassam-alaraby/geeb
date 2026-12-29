@@ -35,7 +35,7 @@ Anyone holding the unlocked phone can read visible fields. Keep sensitive inform
 
 ## Adding and managing cards
 
-Tap `+` for manual entry. A live preview above the form reflects the chosen design. Use the same form for editing.
+Tap `+` for manual entry. A live preview above the form reflects the chosen design. Use the same form for editing. Editing a saved card requires an active reveal. Leaving the app, turning off the screen or reaching 60 seconds of inactivity closes the editor and discards unsaved changes. The return window applies only to the revealed back.
 
 | Field | Entry |
 | --- | --- |

@@ -1,10 +1,15 @@
 package dev.geeb.wallet.security
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import dev.geeb.wallet.R
 import javax.crypto.Cipher
 
 sealed interface DeviceAuthResult {
@@ -38,6 +43,36 @@ interface CardAuthenticator {
 class AndroidBiometricCardAuthenticator(
     private val activity: FragmentActivity,
 ) : CardAuthenticator {
+
+    private var pendingCredential: ((DeviceAuthResult) -> Unit)? = null
+    private val confirmCredential = activity.registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callback = pendingCredential
+        pendingCredential = null
+        callback?.invoke(
+            if (result.resultCode == Activity.RESULT_OK) DeviceAuthResult.Succeeded(null)
+            else DeviceAuthResult.Cancelled,
+        )
+    }
+
+    // AndroidX rejects STRONG | DEVICE_CREDENTIAL on Android 9 and 10.
+    @Suppress("DEPRECATION")
+    private fun requestLegacyCredential(title: String, subtitle: String, deliver: (DeviceAuthResult) -> Unit) {
+        val intent = activity.getSystemService(KeyguardManager::class.java)
+            ?.createConfirmDeviceCredentialIntent(title, subtitle)
+        if (intent == null || pendingCredential != null) {
+            deliver(DeviceAuthResult.Failed(RevealStatusNotice.SECURE_AUTH_UNAVAILABLE))
+            return
+        }
+        pendingCredential = deliver
+        try {
+            confirmCredential.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            pendingCredential = null
+            deliver(DeviceAuthResult.Failed(RevealStatusNotice.SECURE_AUTH_UNAVAILABLE))
+        }
+    }
 
     override fun authenticate(
         title: String,
@@ -84,6 +119,15 @@ class AndroidBiometricCardAuthenticator(
             onResult(result)
         }
 
+        val separateCredential = Build.VERSION.SDK_INT in 28..29
+        val strong = BiometricManager.Authenticators.BIOMETRIC_STRONG
+        if (separateCredential &&
+            BiometricManager.from(activity).canAuthenticate(strong) != BiometricManager.BIOMETRIC_SUCCESS
+        ) {
+            requestLegacyCredential(title, subtitle, ::deliver)
+            return
+        }
+
         val expectCryptoObject = cryptoCipher != null
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(
@@ -104,6 +148,17 @@ class AndroidBiometricCardAuthenticator(
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (separateCredential && errorCode in setOf(
+                            BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+                            BiometricPrompt.ERROR_LOCKOUT,
+                            BiometricPrompt.ERROR_LOCKOUT_PERMANENT,
+                            BiometricPrompt.ERROR_HW_UNAVAILABLE,
+                            BiometricPrompt.ERROR_NO_BIOMETRICS,
+                        )
+                    ) {
+                        requestLegacyCredential(title, subtitle, ::deliver)
+                        return
+                    }
                     when (errorCode) {
                         BiometricPrompt.ERROR_USER_CANCELED,
                         BiometricPrompt.ERROR_CANCELED,
@@ -128,10 +183,14 @@ class AndroidBiometricCardAuthenticator(
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-            )
+            .apply {
+                if (separateCredential) {
+                    setAllowedAuthenticators(strong)
+                    setNegativeButtonText(activity.getString(R.string.use_screen_lock))
+                } else {
+                    setAllowedAuthenticators(strong or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                }
+            }
             .build()
 
         if (cryptoCipher != null) {

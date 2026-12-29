@@ -132,11 +132,6 @@ private data class CardInspectionState(
     val isClosing: Boolean = false,
 )
 
-private sealed interface CardEditorState {
-    data object Add : CardEditorState
-    data class Edit(val cardId: String, val initialInput: NewCardInput) : CardEditorState
-}
-
 /**
  * Main offline wallet screen.
  *
@@ -169,7 +164,7 @@ fun WalletScreen(
     modifier: Modifier = Modifier,
 ) {
     var isDemoMode by remember { mutableStateOf(false) }
-    var cardEditor by remember { mutableStateOf<CardEditorState?>(null) }
+    var isAddingCard by remember { mutableStateOf(false) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var selectedTag by remember { mutableStateOf<String?>(null) }
     var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
@@ -279,23 +274,30 @@ fun WalletScreen(
         }
     }
 
-    val editor = cardEditor
-    val canUseEditor = when (editor) {
-        null -> false
-        CardEditorState.Add -> onAddCard != null
-        is CardEditorState.Edit -> onUpdateCard != null
-    }
-    if (editor != null && canUseEditor) {
+    val editingDetails = revealState.revealedDetails?.takeIf { revealState.isEditing }
+    val editingCard = editingDetails?.let { details -> ownerCards.find { it.id == details.cardId } }
+    if ((isAddingCard && onAddCard != null) ||
+        (editingCard != null && onUpdateCard != null)
+    ) {
+        fun closeEditor() {
+            isAddingCard = false
+            revealController.closeCard()
+        }
         AddCardScreen(
             onSaveCard = { input ->
-                when (editor) {
-                    CardEditorState.Add -> onAddCard?.invoke(input)
-                    is CardEditorState.Edit -> onUpdateCard?.invoke(editor.cardId, input)
+                if (editingCard == null) {
+                    onAddCard?.invoke(input)
+                } else {
+                    if (!revealController.recordUserInteraction()) return@AddCardScreen
+                    onUpdateCard?.invoke(editingCard.id, input)
                 }
-                cardEditor = null
+                closeEditor()
             },
-            onClose = { cardEditor = null },
-            initialInput = (editor as? CardEditorState.Edit)?.initialInput,
+            onClose = ::closeEditor,
+            onInput = { if (editingCard != null) revealController.recordUserInteraction() },
+            initialInput = if (editingCard != null) {
+                editingCard.toEditableInput(editingDetails)
+            } else null,
             existingTags = ownerTags,
             visibility = visibility,
             modifier = modifier,
@@ -487,7 +489,7 @@ fun WalletScreen(
             if (activeCard == null && !isDemoMode && onAddCard != null && !walletLoadError) {
                 val addCardLabel = stringResource(R.string.action_add_card)
                 FloatingActionButton(
-                    onClick = { cardEditor = CardEditorState.Add },
+                    onClick = { isAddingCard = true },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
@@ -617,13 +619,9 @@ fun WalletScreen(
                             onCopyField = handleCopyField,
                             onEditClick = if (canEditActiveCard) {
                                 {
-                                    val initialInput = activeCard.toEditableInput(activeRevealedDetails)
-                                    revealController.closeCard()
-                                    inspection = null
-                                    cardEditor = CardEditorState.Edit(
-                                        cardId = activeCard.id,
-                                        initialInput = initialInput,
-                                    )
+                                    if (revealController.beginEditing(activeCard.id)) {
+                                        inspection = null
+                                    }
                                 }
                             } else {
                                 null

@@ -33,6 +33,14 @@ sealed interface CardValidationResult {
     data class Invalid(val errors: Set<CardValidationError>) : CardValidationResult
 }
 
+internal fun paymentDigits(raw: String, limit: Int): String = buildString {
+    for (char in raw) {
+        val digit = char.digitToIntOrNull() ?: continue
+        append(digit)
+        if (length == limit) break
+    }
+}
+
 private val ExpiryPattern = Regex("""^(0[1-9]|1[0-2])/(\d{2})$""")
 private const val MIN_CARD_NUMBER_LENGTH = 12
 private const val MAX_CARD_NUMBER_LENGTH = 19
@@ -116,7 +124,7 @@ data class CardPaymentDetails(
 ) {
     fun formattedNumber(): String = number.chunked(4).joinToString(" ")
 
-    fun formattedExpiry(): String = "%02d/%02d".format(expiryMonth, expiryYear)
+    fun formattedExpiry(): String = "%02d/%02d".format(java.util.Locale.ROOT, expiryMonth, expiryYear)
 
     override fun toString(): String = "CardPaymentDetails(cardId=$cardId, redacted=true)"
 }

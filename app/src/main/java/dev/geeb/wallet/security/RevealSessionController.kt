@@ -19,6 +19,7 @@ enum class RevealStatusNotice {
 data class RevealSessionState(
     val centeredCardId: String? = null,
     val revealedDetails: CardPaymentDetails? = null,
+    val isEditing: Boolean = false,
     val isAuthenticating: Boolean = false,
     val isAuthenticatingForDelete: Boolean = false,
     val deleteConfirmationCardId: String? = null,
@@ -98,6 +99,13 @@ class RevealSessionController(
             resumedFromBackground = false,
         )
         return generation
+    }
+
+    fun beginEditing(cardId: String): Boolean {
+        if (state.revealedDetails?.cardId != cardId || !recordUserInteraction()) return false
+        isOverflowMenuOpen = false
+        state = state.copy(isEditing = true)
+        return true
     }
 
     fun requestDeleteConfirmation(cardId: String): Boolean {
@@ -197,7 +205,7 @@ class RevealSessionController(
     }
 
     fun lockImmediately() {
-        resetToLocked()
+        if (state.isEditing) closeCard() else resetToLocked()
     }
 
     fun onWindowFocusLost() {
@@ -206,6 +214,8 @@ class RevealSessionController(
         // Tradeoff: another in-window popup/overlay taking focus without triggering onPause() could
         // temporarily defer locking while the menu is open; real pause/stop events still lock and
         // dismiss immediately via onAppBackgrounded().
+        // Editor dropdowns and the color sheet can take focus without pausing the app.
+        if (state.isEditing) return
         if (isOverflowMenuOpen && state.isRevealed) return
         if (state.deleteConfirmationCardId != null && !state.isRevealed) return
         onAppBackgrounded()
@@ -213,6 +223,11 @@ class RevealSessionController(
 
     fun onAppBackgrounded() {
         isOverflowMenuOpen = false
+        // Never suspend a populated editor or restore an unsaved payment draft.
+        if (state.isEditing) {
+            closeCard()
+            return
+        }
         // Keep an active system auth prompt alive for device-credential fallback UI;
         // nothing sensitive is revealed while authenticating.
         if ((state.isAuthenticating || state.isAuthenticatingForDelete) && !state.isRevealed) return
@@ -310,11 +325,7 @@ class RevealSessionController(
     }
 
     fun closeCard() {
-        authGeneration += 1L
-        pendingCardId = null
-        pendingDeleteCardId = null
-        isOverflowMenuOpen = false
-        clearSessionTimers()
+        resetToLocked()
         state = RevealSessionState()
     }
 
@@ -335,6 +346,7 @@ class RevealSessionController(
         }
         state = state.copy(
             revealedDetails = null,
+            isEditing = false,
             isAuthenticating = false,
             isAuthenticatingForDelete = false,
             deleteConfirmationCardId = deleteConfirmationCardId,

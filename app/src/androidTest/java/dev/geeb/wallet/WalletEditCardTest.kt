@@ -132,6 +132,17 @@ class WalletEditCardTest {
             assertEquals(initialFronts, cards)
             assertEquals(initialFronts, activeRepo.loadFronts())
 
+            // A populated editor cannot reopen via the card-back return window.
+            openAndReveal(travelCard)
+            openEditorFromOverflow()
+            composeRule.runOnIdle {
+                controller.onAppBackgrounded()
+                controller.onAppResumed()
+            }
+            composeRule.onNodeWithTag("input_card_number").assertDoesNotExist()
+            composeRule.onNodeWithTag("input_card_cvv").assertDoesNotExist()
+            composeRule.onNodeWithTag("card_front_${travelCard.id}").assertIsDisplayed()
+
             // Required fields are still enforced when editing.
             openAndReveal(travelCard)
             openEditorFromOverflow()

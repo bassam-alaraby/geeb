@@ -41,7 +41,8 @@
     <string name="error_wallet_load_failed">Saved wallet data cannot be unlocked because the device key is unavailable.</string>
 
     <string name="auth_prompt_title">Unlock card back</string>
-    <string name="auth_prompt_subtitle">Verify to reveal details for %1$s</string>
+    <string name="auth_prompt_subtitle">Verify to reveal card details</string>
+    <string name="use_screen_lock">Use screen lock</string>
 
     <string name="reveal_notice_cancelled">Card stayed locked.</string>
     <string name="reveal_notice_failed">Unlock failed. Card stayed locked.</string>

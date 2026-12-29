@@ -20,6 +20,42 @@ class RevealSessionControllerTest {
     )
 
     @Test
+    fun editingRequiresCurrentRevealAndNeverSurvivesPauseOrScreenOff() {
+        val controller = RevealSessionController()
+        for (lock in listOf(controller::onAppBackgrounded, controller::onScreenOff)) {
+            controller.openCard("card-1")
+            assertFalse(controller.beginEditing("card-1"))
+            controller.onAuthenticationSucceeded(controller.beginAuthentication("card-1")!!, sampleDetails())
+            assertFalse(controller.beginEditing("card-2"))
+            assertTrue(controller.beginEditing("card-1"))
+            controller.onWindowFocusLost() // Color sheet or dropdown.
+            assertTrue(controller.state.isEditing)
+            lock()
+            controller.onAppResumed()
+            assertFalse(controller.state.isEditing)
+            assertNull(controller.state.revealedDetails)
+            assertNull(controller.state.centeredCardId)
+        }
+    }
+
+    @Test
+    fun editingUsesTheSameIdleDeadlineAsTheRevealedBack() {
+        var now = 0L
+        val controller = RevealSessionController { now }
+        controller.openCard("card-1")
+        controller.onAuthenticationSucceeded(controller.beginAuthentication("card-1")!!, sampleDetails())
+        assertTrue(controller.beginEditing("card-1"))
+        now = 59_000L
+        assertTrue(controller.recordUserInteraction())
+        now += 59_999L
+        assertFalse(controller.checkInactivity())
+        now++
+        assertTrue(controller.checkInactivity())
+        assertFalse(controller.state.isEditing)
+        assertNull(controller.state.revealedDetails)
+    }
+
+    @Test
     fun startsLockedAndRevealsOnlyAfterMatchingAuthSuccess() {
         val controller = RevealSessionController()
         controller.openCard("card-1")

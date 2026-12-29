@@ -4,6 +4,7 @@ import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.model.CardPaymentDetails
 import dev.geeb.wallet.model.CardValidationError
 import dev.geeb.wallet.model.CardValidationResult
+import dev.geeb.wallet.model.paymentDigits
 import dev.geeb.wallet.model.validateNewCardInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +12,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CardInputValidationTest {
+
+    @Test
+    fun normalizesArabicInputBeforeNetworkDetectionAndValidation() {
+        assertEquals("4000123456789010", paymentDigits("٤٠٠٠ ١٢٣٤ ٥٦٧٨ ٩٠١٠", 19))
+        assertEquals("0829", paymentDigits("٠٨/٢٩", 4))
+        assertEquals("1234", paymentDigits("۱۲۳۴۵", 4))
+    }
 
     @Test
     fun acceptsValidCardLabelSpacedNumberAndMmYyExpiry() {

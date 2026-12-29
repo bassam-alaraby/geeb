@@ -202,6 +202,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (revealController.state.isEditing) revealController.recordUserInteraction()
+    }
+
     override fun onResume() {
         super.onResume()
         revealController.onAppResumed()
@@ -267,7 +272,7 @@ class MainActivity : FragmentActivity() {
             val generation = revealController.beginAuthentication(card.id) ?: return@withPreparedAuthCipher
             authenticator.authenticate(
                 title = getString(R.string.auth_prompt_title),
-                subtitle = getString(R.string.auth_prompt_subtitle, card.label),
+                subtitle = getString(R.string.auth_prompt_subtitle),
                 decryptCipher = cipher,
             ) { result ->
                 when (result) {
