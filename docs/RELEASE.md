@@ -17,9 +17,9 @@ first release is published, you can download the APK from
 
 ## Public releases on GitHub
 
-Once the signed release workflow is enabled, a maintainer can publish by
-pushing a `v*` tag such as `v0.1.0` or by running the workflow manually with
-the tag as input. A manual run can retry an existing tag. Increase
+A maintainer can publish by pushing a `v*` tag such as `v0.1.0` or by
+running the **Release APK** workflow manually with an existing `v*` tag
+as input. Both triggers build the commit at the selected tag. Increase
 `versionCode` in `app/build.gradle.kts` before tagging a new version, and
 use the same release signing key for every update. The workflow runs these
 steps.
