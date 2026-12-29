@@ -1,11 +1,8 @@
 # Release and Installation
 
-Geeb is published as a free, open-source Android app. Releases are signed
-APKs attached to [GitHub Releases](https://github.com/bassam-alaraby/geeb/releases);
-the asset to download and install is always named `geeb.apk`. The latest
-release can be fetched directly at:
-
-<https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk>
+Geeb's public Android releases use a signed APK named `geeb.apk`. Once the
+first release is published, you can download the APK from
+[GitHub Releases](https://github.com/bassam-alaraby/geeb/releases).
 
 ## Release identity
 
@@ -20,9 +17,12 @@ release can be fetched directly at:
 
 ## Public releases on GitHub
 
-A maintainer publishes a release by pushing a version tag such as `v0.1.0`
-(or by manually dispatching the signed release workflow for a chosen tag,
-for example to retry a failed run). The workflow:
+Once the signed release workflow is enabled, a maintainer can publish by
+pushing a `v*` tag such as `v0.1.0` or by running the workflow manually with
+the tag as input. A manual run can retry an existing tag. Increase
+`versionCode` in `app/build.gradle.kts` before tagging a new version, and
+use the same release signing key for every update. The workflow runs these
+steps.
 
 1. Runs the unit tests and lint.
 2. Builds the signed R8 release APK using signing credentials supplied
@@ -43,9 +43,21 @@ and never printed in logs:
 
 ## Install
 
-Download the signed `geeb.apk` from the
-[latest release](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
-and install it through the system package installer, or with:
+On Android 8.0 or later, download the signed APK and open it. If Android
+prompts you, allow the browser or file manager you used to open the APK to
+install apps from that source.
+[Download the latest `geeb.apk`](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
+
+To verify a downloaded APK on a computer with Android SDK Build Tools
+36.0.0 installed, set `ANDROID_HOME` and run this command in the download
+directory. [Android's `apksigner` reference](https://developer.android.com/tools/apksigner)
+
+```bash
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs geeb.apk
+```
+
+You can also install the downloaded APK from that directory with `adb`
+from Android SDK Platform Tools and a connected device.
 
 ```bash
 adb install -r geeb.apk
@@ -57,6 +69,14 @@ adb install -r geeb.apk
 > Uninstall the debug build first only when you are ready to lose its
 > local data, because backups are disabled by design.
 
+## Same-key updates
+
+Download the new `geeb.apk` and install it over your existing Geeb
+installation to keep your cards, order, tags, visibility settings, and
+theme. Android checks that the APK has the same signing key. If you verify
+the signature manually, compare the signing certificate SHA-256 digest
+with the digest of a previous Geeb APK you trust.
+
 ## Release signing (local maintainer builds)
 
 Release signing is optional in `app/build.gradle.kts` so unconfigured
@@ -66,7 +86,9 @@ Keep your keystore and passwords outside the repository (for example in
 `~/.config/geeb/`). `.gitignore` excludes `keystore.properties`, `*.jks`,
 `*.keystore`, `*.p12`, `*.pfx`, `*.apk`, and `*.aab`.
 
-### Create a release keystore (one time)
+Use the existing Geeb release keystore when building an official release.
+
+### Create a keystore for an independent build
 
 ```bash
 mkdir -p ~/.config/geeb
@@ -141,34 +163,13 @@ If no signing credentials are configured, Gradle emits
 - No online or analytics SDKs appear in the merged manifest or compiled
   DEX files.
 
-## Same-key updates
+To install a local build, use the same APK you just verified. For an
+in-place update, confirm its signing certificate matches your installed
+build's signing certificate before running this command.
 
-1. Keep using the exact same release signing keystore and key alias —
-   for GitHub Releases this is the keystore behind the
-   `GEEB_KEYSTORE_BASE64` secret; never replace it with a new key.
-2. Increment `versionCode` (and update `versionName` as appropriate) in
-   `app/build.gradle.kts`.
-3. Publish by pushing the new version tag (or manually dispatching the
-   release workflow for that tag), or build and verify locally:
-
-   ```bash
-   ./gradlew assembleRelease
-   ./scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk
-   APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
-   "$APKSIGNER" verify --print-certs \
-     app/build/outputs/apk/release/app-release.apk
-   ```
-
-4. Confirm the signing certificate SHA-256 digest matches the previous
-   release.
-5. Install over the existing app **without uninstalling**:
-
-   ```bash
-   adb install -r geeb.apk
-   ```
-
-Saved cards, card order, tags, visibility settings, and theme preference
-remain intact across same-key updates.
+```bash
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
 
 ## Offline, privacy, and recovery limitations
 

@@ -13,10 +13,10 @@ card back — all locally, with no account and no network.
 
 - Card stack: center a card to inspect its front, respecting your
   Card Visibility settings, with no authentication needed to browse.
-- Authenticated reveal: flip a card only after strong biometric or device
-  credential authentication; the full number, expiry, CVV, and cardholder
-  name appear together on the back. Copy individual values (marked
-  sensitive, with a cleanup attempt after 30 seconds).
+- Authenticate with strong biometrics or your device credential to see the
+  full card number and expiry date. The card back also shows the CVV and
+  cardholder name when saved. Individual copied values are marked sensitive,
+  with a cleanup attempt after 30 seconds.
 - Tags: create, reuse, rename, and delete tags; filter the stack by tag.
 - Reordering: long-press and drag cards into your preferred order.
 - Themes: System, Light, and Dark, preserved across launches.
@@ -46,12 +46,11 @@ issues, and pull requests.
 
 ## Install and update
 
-1. Download the signed [`geeb.apk`](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
-   from the latest GitHub Release and install it on your phone.
-2. Updates install over the existing app with the same signing key;
-   your cards, order, tags, visibility settings, and theme are preserved.
-   See [Release and installation](docs/RELEASE.md) for verification steps,
-   the signed-release workflow, and the switching-from-a-debug-build warning.
+1. On Android 8.0 or later, download and open the signed APK from the latest
+   GitHub Release. [Download `geeb.apk`](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
+2. Install updates over your existing Geeb installation to keep your cards
+   and settings. Updates require the same signing key. See the
+   [installation and verification steps](docs/RELEASE.md#install).
 
 ## Support Geeb
 
@@ -63,8 +62,9 @@ Sponsor button.
 
 ## Build and test
 
-Prerequisites: JDK 17, Android SDK platform 37 with build-tools 36.0.0,
-and `ANDROID_HOME` set. Run from the repository root:
+Install JDK 17, Android SDK platform 37 with Build Tools 36.0.0, and Python 3.
+Set `ANDROID_HOME` to the SDK directory and run these commands from the
+repository root.
 
 ```bash
 ./gradlew testDebugUnitTest

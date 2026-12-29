@@ -1,6 +1,6 @@
 # Geeb MVP
 
-Geeb helps one person find a bank card and read or copy its details at checkout. The owner installs a native Android APK privately and pays on the merchant's website or app, on the same phone or another device.
+Geeb helps one person find a bank card and read or copy its details at checkout. The owner installs the Android APK and pays on the merchant's website or app, on the same phone or another device. See the [installation guide](RELEASE.md#install).
 
 ## From wallet to checkout
 
