@@ -411,6 +411,37 @@ class WalletReorderAndThemeTest {
         }
     }
 
+    @Test
+    fun supportSectionOpensPayPalCallbackOnceWithoutLeavingTheApp() {
+        var supportClicks = 0
+        val cards = listOf(
+            CardFront("s1", "Travel Card", CardNetwork.VISA, 0xFF1E3A5FL, tags = listOf("Travel")),
+        )
+
+        composeRule.setContent {
+            GeebTheme {
+                WalletScreen(
+                    ownerCards = cards,
+                    demoCards = DemoCards.entries,
+                    onRenameTag = { _, _ -> RenameTagResult.NotFound },
+                    onDeleteTag = { false },
+                    onOpenSupport = { supportClicks += 1 },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.onNodeWithTag("settings_support_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Support Geeb").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Supporting Geeb is completely optional and immediately opens PayPal in your browser outside the app. It does not unlock any features, and Geeb stays free and offline.",
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("support_on_paypal_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Support on PayPal").assertIsDisplayed()
+        composeRule.onNodeWithTag("support_on_paypal_button").performClick()
+        assertEquals(1, supportClicks)
+    }
+
     private fun assertVerticalOrder(vararg cardIds: String) {
         val tops = cardIds.map { id ->
             id to composeRule.onNodeWithTag("card_front_$id").getUnclippedBoundsInRoot().top.value

@@ -164,6 +164,7 @@ fun WalletScreen(
     onReorderCards: ((orderedIds: List<String>) -> Unit)? = null,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
+    onOpenSupport: (() -> Unit)? = null,
     currentMonth: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
@@ -330,6 +331,7 @@ fun WalletScreen(
             onClose = { isSettingsOpen = false },
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
+            onOpenSupport = onOpenSupport,
             modifier = modifier,
         )
         return
