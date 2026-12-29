@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a problem in Geeb using fictitious card data only.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Geeb is offline by design ([ADR-0001](../../docs/adr/0001-offline-only.md)), so please keep reports free of real payment details and do not request network permissions, analytics, WebView, or networking libraries.
+
+        **Use fictitious card data only** in steps, logs, and screenshots. Never include real card numbers, expiry dates, CVVs, or cardholder names.
+  - type: checkboxes
+    id: safety-checks
+    attributes:
+      label: Safety and offline checks
+      description: Both checks are required before submitting.
+      options:
+        - label: I used fictitious card data only (no real card, payment, or bank details) in steps, logs, and screenshots.
+          required: true
+        - label: This report preserves Geeb's offline constraints (no INTERNET permission, no analytics, no WebView, no network libraries, backups disabled).
+          required: true
+        - label: I searched existing issues and did not find a duplicate.
+          required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Describe each step using fictitious card data only (for example, a made-up Card label and Tag from GLOSSARY.md).
+      placeholder: |
+        1. Open Geeb and add a card with fictitious details.
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead?
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version (generic)
+      description: Device model and Android version are enough; no build IDs, serial numbers, or other identifiers are required.
+      placeholder: "Example: Pixel phone, Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs (fictitious data only)
+      description: Optional. Redact or replace any real card, payment, or personal details with fictitious data before attaching.
+    validations:
+      required: false
