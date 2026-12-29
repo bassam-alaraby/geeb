@@ -32,6 +32,11 @@ a { color: var(--primary); }
   outline-offset: 4px;
 }
 
+::selection {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
 .wrap {
   width: min(100% - 3rem, 70rem);
   margin-inline: auto;
@@ -56,7 +61,7 @@ a { color: var(--primary); }
   font-weight: 600;
 }
 
-.site-header, .site-footer, nav, .brand, .actions, .button, .theme-toggle, .support {
+.site-header, .site-footer, nav, .brand, .footer-brand, .actions, .button, .theme-toggle, .support {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -69,11 +74,14 @@ a { color: var(--primary); }
 }
 
 .site-header { border-bottom: 1px solid var(--line); }
-.site-footer { border-top: 1px solid var(--line); flex-wrap: wrap; padding-block: 16px; }
+.site-footer { border-top: 1px solid var(--line); flex-wrap: wrap; gap: 8px 24px; padding-block: 20px; }
+.site-footer nav { flex-wrap: wrap; gap: 0 20px; }
 .brand { font-size: 1.25rem; font-weight: 600; color: inherit; }
-.brand img, .wallet-title img { border-radius: 28%; }
+.footer-brand { font-weight: 600; color: var(--ink); }
+.footer-meta { font-weight: 400; color: var(--muted); }
+.brand img, .wallet-title img, .footer-brand img { border-radius: 28%; }
 nav { gap: 24px; }
-nav a, .brand, .support { padding-block: 12px; }
+nav a, .brand, .footer-brand, .support { padding-block: 12px; }
 nav a, .site-footer, article p, .details p, .summary, .install-note, figcaption { color: var(--muted); }
 a { text-decoration: none; }
 nav a:hover, .support:hover { text-decoration: underline; text-underline-offset: 4px; }
@@ -125,6 +133,8 @@ h1 {
 .primary { background: var(--primary); color: var(--on-primary); border-color: transparent; }
 .primary:hover { background: color-mix(in srgb, var(--primary) 88%, var(--ink)); color: var(--on-primary); }
 .install-note { margin-top: 12px; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.install-note + .install-note { margin-top: 4px; }
+.install-note a { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Geeb's demo card colors and 80dp peek, scaled with the card width. */
 .stack, .wallet { container-type: inline-size; }
@@ -266,6 +276,7 @@ figcaption { text-align: center; margin-top: 12px; }
   .site-header nav a { padding: 12px; border-radius: 8px; }
   .site-header nav a:hover { background: var(--tonal); text-decoration: none; }
   nav { gap: 16px; }
+  .site-footer nav { gap: 0 16px; }
   .hero, .features, .previews, .details { grid-template-columns: minmax(0, 1fr); }
   .hero, .section { padding-block: 48px; }
   h1 { font-size: clamp(2.25rem, 10vw, 2.75rem); margin-block: 12px 16px; }

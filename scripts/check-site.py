@@ -9,15 +9,23 @@ from urllib.parse import unquote, urlsplit
 
 
 SITE = Path(__file__).resolve().parents[1] / "site"
+SITE_URL = "https://bassam-alaraby.github.io/geeb/"
 REPOSITORY = "https://github.com/bassam-alaraby/geeb"
+RELEASES = f"{REPOSITORY}/releases/latest"
 DOWNLOAD = f"{REPOSITORY}/releases/latest/download/geeb.apk"
 SUPPORT = "https://paypal.me/BsamAlAraby"
+CONTACT_EMAIL = "mailto:bassamalarabii@gmail.com"
 HERO_LINKS = {"download-apk": DOWNLOAD, "support-geeb": SUPPORT}
 EXTERNAL_LINKS = {
     REPOSITORY,
+    RELEASES,
+    f"{REPOSITORY}/releases",
+    f"{REPOSITORY}/issues",
+    f"{REPOSITORY}/blob/main/SECURITY.md",
     *HERO_LINKS.values(),
     f"{REPOSITORY}/blob/main/LICENSE",
     f"{REPOSITORY}/blob/main/CONTRIBUTING.md",
+    CONTACT_EMAIL,
 }
 CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)|@import\s+['\"]([^'\"]+)", re.I)
 QUOTED_EXTERNAL_URL = re.compile(r"['\"`]\s*(?:[a-z][a-z0-9+.-]*:)?//", re.I)
@@ -44,6 +52,14 @@ class LandingPageParser(HTMLParser):
             self.errors.append(f"Unexpected network-capable or inline markup: <{tag}>")
         if tag == "script" and not attrs.get("src"):
             self.errors.append("Expected scripts to be local files")
+        if tag == "meta" and (
+            attrs.get("property") == "og:image" or attrs.get("name") == "twitter:image"
+        ):
+            content = attrs.get("content") or ""
+            if content.startswith(SITE_URL):
+                self.references.add(content.removeprefix(SITE_URL))
+            else:
+                self.errors.append(f"Expected social image under {SITE_URL}, got {content}")
         for name in ("href", "src", "poster"):
             if value := attrs.get(name):
                 if tag == "a" and name == "href" and value in EXTERNAL_LINKS:
@@ -53,6 +69,8 @@ class LandingPageParser(HTMLParser):
                         or not {"noopener", "noreferrer"} <= set((attrs.get("rel") or "").split())
                     ):
                         self.errors.append("Support must open in a new tab with noopener and noreferrer")
+                elif tag == "link" and attrs.get("rel") == "canonical" and name == "href" and value == SITE_URL:
+                    continue
                 else:
                     self.references.add(value)
         for source in (attrs.get("srcset") or "").split(","):

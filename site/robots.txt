@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://bassam-alaraby.github.io/geeb/sitemap.xml
