@@ -23,7 +23,7 @@ CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)|@import\s+['\"]([^'\"]+)", re.I)
 SCRIPT_URL = re.compile(r"['\"`](?:https?:)?//", re.I)
 
 
-class LandingPage(HTMLParser):
+class LandingPageParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self.ids = set()
@@ -55,18 +55,16 @@ class LandingPage(HTMLParser):
                 self.references.add(source.split()[0])
 
 
-def check_reference(value, source, page):
+def resolve_reference(value, source, anchors):
     url = urlsplit(value)
     relative = unquote(url.path)
     if url.scheme or url.netloc or relative.startswith(("/", "\\")):
-        page.errors.append(f"{source.name}: expected a local relative reference, got {value}")
-        return
+        raise ValueError(f"expected a local relative reference, got {value}")
     target = (source.parent / relative).resolve() if relative else source
     if not target.is_relative_to(SITE) or not target.is_file():
-        page.errors.append(f"{source.name}: missing site file {value}")
-        return
-    if target == SITE / "index.html" and url.fragment and unquote(url.fragment) not in page.ids:
-        page.errors.append(f"{source.name}: missing page anchor {value}")
+        raise ValueError(f"missing site file {value}")
+    if target == SITE / "index.html" and url.fragment and unquote(url.fragment) not in anchors:
+        raise ValueError(f"missing page anchor {value}")
     return target
 
 
@@ -75,7 +73,7 @@ def main():
     if not index.is_file():
         sys.exit(f"Missing GitHub Pages entry point: {SITE.name}/index.html")
 
-    page = LandingPage()
+    page = LandingPageParser()
     page.feed(index.read_text(encoding="utf-8"))
     page.close()
     for link in sorted(EXTERNAL_LINKS - page.links):
@@ -87,8 +85,12 @@ def main():
     checked = set()
     while pending:
         value, source = pending.pop()
-        target = check_reference(value, source, page)
-        if target is None or target in checked:
+        try:
+            target = resolve_reference(value, source, page.ids)
+        except ValueError as error:
+            page.errors.append(f"{source.name}: {error}")
+            continue
+        if target in checked:
             continue
         checked.add(target)
         if target.suffix == ".css":

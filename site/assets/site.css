@@ -309,7 +309,11 @@ h3 {
   background: var(--tonal);
 }
 
-.feature-icon::before, .feature-icon::after { content: ""; position: absolute; }
+.feature-icon::before, .feature-icon::after,
+.image-icon::before, .image-icon::after {
+  content: "";
+  position: absolute;
+}
 
 .lock-icon::before {
   width: 0.95rem;
@@ -385,8 +389,6 @@ h3 {
   border-radius: 0.3rem;
 }
 
-.image-icon::before, .image-icon::after { content: ""; position: absolute; }
-
 .image-icon::before {
   inset: 0.64rem auto auto 0.5rem;
   width: 0.95rem;
@@ -415,8 +417,6 @@ h3 {
 .privacy-card p { max-width: 50ch; color: #d2e8dc; }
 
 .support-card { background: var(--card-raised); }
-
-.support-card .button { margin-block-start: 0.85rem; }
 
 .site-footer {
   display: flex;
