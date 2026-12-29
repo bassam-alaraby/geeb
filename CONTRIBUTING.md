@@ -32,6 +32,8 @@ Support via [https://paypal.me/BsamAlAraby](https://paypal.me/BsamAlAraby) is co
 
 ## Build, test, and verification
 
+GitHub Actions runs two checks on pull requests and pushes to `main`. **Android checks** runs unit tests, lint, the debug build, and the APK privacy verifier. **Landing page check** runs the site checker. Open either check in GitHub to see which step failed and read its output.
+
 Run from the repository root:
 
 ```bash
