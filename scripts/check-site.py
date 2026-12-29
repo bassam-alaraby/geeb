@@ -12,15 +12,15 @@ SITE = Path(__file__).resolve().parents[1] / "site"
 REPOSITORY = "https://github.com/bassam-alaraby/geeb"
 DOWNLOAD = f"{REPOSITORY}/releases/latest/download/geeb.apk"
 SUPPORT = "https://paypal.me/BsamAlAraby"
+HERO_LINKS = {"download-apk": DOWNLOAD, "support-geeb": SUPPORT}
 EXTERNAL_LINKS = {
     REPOSITORY,
-    DOWNLOAD,
-    SUPPORT,
+    *HERO_LINKS.values(),
     f"{REPOSITORY}/blob/main/LICENSE",
     f"{REPOSITORY}/blob/main/CONTRIBUTING.md",
 }
 CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)|@import\s+['\"]([^'\"]+)", re.I)
-SCRIPT_URL = re.compile(r"['\"`](?:https?:)?//", re.I)
+QUOTED_EXTERNAL_URL = re.compile(r"['\"`]\s*(?:[a-z][a-z0-9+.-]*:)?//", re.I)
 
 
 class LandingPageParser(HTMLParser):
@@ -28,13 +28,18 @@ class LandingPageParser(HTMLParser):
         super().__init__()
         self.ids = set()
         self.links = set()
+        self.hero_links = {}
         self.references = set()
         self.errors = []
 
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
-        if "id" in attrs:
-            self.ids.add(attrs["id"])
+        if element_id := attrs.get("id"):
+            if element_id in self.ids:
+                self.errors.append(f"Duplicate page ID: {element_id}")
+            self.ids.add(element_id)
+            if tag == "a" and element_id in HERO_LINKS:
+                self.hero_links[element_id] = attrs.get("href")
         if "ping" in attrs or tag in {"base", "iframe", "object", "embed", "style"}:
             self.errors.append(f"Unexpected network-capable or inline markup: <{tag}>")
         if tag == "script" and not attrs.get("src"):
@@ -76,6 +81,9 @@ def main():
     page = LandingPageParser()
     page.feed(index.read_text(encoding="utf-8"))
     page.close()
+    for element_id, link in HERO_LINKS.items():
+        if page.hero_links.get(element_id) != link:
+            page.errors.append(f"#{element_id} must link to {link}")
     for link in sorted(EXTERNAL_LINKS - page.links):
         page.errors.append(f"Missing expected link: {link}")
     if not (SITE / ".nojekyll").is_file():
@@ -93,11 +101,12 @@ def main():
         if target in checked:
             continue
         checked.add(target)
-        if target.suffix == ".css":
-            css = target.read_text(encoding="utf-8")
-            pending.extend(((url or imported).strip(), target) for url, imported in CSS_URL.findall(css))
-        if target.suffix == ".js" and SCRIPT_URL.search(target.read_text(encoding="utf-8")):
-            page.errors.append(f"{target.name}: unexpected external URL in script")
+        if target.suffix in {".css", ".js"}:
+            contents = target.read_text(encoding="utf-8")
+            if QUOTED_EXTERNAL_URL.search(contents):
+                page.errors.append(f"{target.name}: unexpected external URL")
+            elif target.suffix == ".css":
+                pending.extend(((url or imported).strip(), target) for url, imported in CSS_URL.findall(contents))
 
     if page.errors:
         sys.exit("\n".join(sorted(set(page.errors))))
