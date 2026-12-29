@@ -40,3 +40,7 @@ _Avoid_: Card label
 **CVV**:
 The card security code that some merchants request at checkout.
 _Avoid_: PIN, one-time password
+
+**Support link**:
+An optional external page where someone can send money to the maintainer. Supporting Geeb unlocks no features and is not required to use the app.
+_Avoid_: Donation, sponsorship, subscription
