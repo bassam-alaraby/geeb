@@ -1,10 +1,12 @@
 package dev.geeb.wallet
 
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -44,6 +46,8 @@ import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
 import java.io.IOException
+
+private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
 
 class MainActivity : FragmentActivity() {
 
@@ -184,6 +188,13 @@ class MainActivity : FragmentActivity() {
                             themeMode = nextMode
                         } catch (_: IOException) {
                             // Keep the previous themeMode if storage cannot be updated.
+                        }
+                    },
+                    onOpenSupport = {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL)))
+                        } catch (_: ActivityNotFoundException) {
+                            // Fail safely when no browser handles the Support link.
                         }
                     },
                 )

@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.geeb.wallet.R
 import dev.geeb.wallet.data.RenameTagResult
@@ -70,6 +73,7 @@ fun SettingsScreen(
     ) -> Unit)? = null,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
+    onOpenSupport: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val tags = remember(ownerCards) { collectUniqueTags(ownerCards) }
@@ -258,6 +262,13 @@ fun SettingsScreen(
                         selectedMode = themeMode,
                         onSelectMode = onThemeModeChange,
                     )
+                }
+
+                if (onOpenSupport != null) {
+                    Spacer(Modifier.height(8.dp))
+                    SettingsDivider()
+                    Spacer(Modifier.height(4.dp))
+                    SupportSettingsSection(onOpenSupport = onOpenSupport)
                 }
             }
         }
@@ -534,6 +545,42 @@ private fun ThemeSettingsSection(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SupportSettingsSection(
+    onOpenSupport: () -> Unit,
+) {
+    val supportLabel = stringResource(R.string.action_support_paypal)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_support_section"),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_support_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            text = stringResource(R.string.settings_support_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = onOpenSupport,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = Modifier
+                .testTag("support_on_paypal_button")
+                .semantics { contentDescription = supportLabel },
+        ) {
+            Text(text = supportLabel)
         }
     }
 }

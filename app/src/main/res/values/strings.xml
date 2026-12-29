@@ -174,4 +174,9 @@
     <string name="theme_mode_light_description">Always use light appearance</string>
     <string name="theme_mode_dark">Dark</string>
     <string name="theme_mode_dark_description">Always use dark appearance</string>
+
+    <!-- Support Geeb (#18) -->
+    <string name="settings_support_title">Support Geeb</string>
+    <string name="settings_support_description">Supporting Geeb is completely optional and immediately opens PayPal in your browser outside the app. It does not unlock any features, and Geeb stays free and offline.</string>
+    <string name="action_support_paypal">Support on PayPal</string>
 </resources>
