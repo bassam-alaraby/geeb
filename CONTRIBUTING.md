@@ -32,7 +32,7 @@ Support via [https://paypal.me/BsamAlAraby](https://paypal.me/BsamAlAraby) is co
 
 ## Build, test, and verification
 
-GitHub Actions runs two checks on pull requests and pushes to `main`. **Android checks** runs unit tests, lint, the debug build, and the APK privacy verifier. **Landing page check** runs the site checker. Open either check in GitHub to see which step failed and read its output.
+GitHub Actions uses path-filtered workflows so unrelated changes skip unnecessary checks. **Android checks** runs unit tests, lint, the debug build, and the APK privacy verifier on pull requests and pushes to `main` that touch Android, Gradle, or APK-verification files. **Landing page check** runs the site checker on pull requests that touch `site/` or `scripts/check-site.py`; on pushes to `main`, **Deploy Pages** runs the same check before deploying. Open a check in GitHub to see which step failed and read its output.
 
 Successful Android builds on `main` save Gradle dependencies and cacheable task outputs. Pull requests can restore that cache.
 

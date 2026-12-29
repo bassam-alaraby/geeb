@@ -1,12 +1,36 @@
-name: CI
+name: Android CI
 
 on:
   pull_request:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'scripts/verify-apk.sh'
+      - '.github/workflows/android-ci.yml'
   push:
     branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'scripts/verify-apk.sh'
+      - '.github/workflows/android-ci.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android:
@@ -39,15 +63,3 @@ jobs:
 
       - name: Verify debug APK privacy
         run: ./scripts/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk
-
-  site:
-    name: Landing page check
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Check landing page
-        run: python3 scripts/check-site.py
