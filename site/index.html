@@ -18,85 +18,107 @@
       <img src="assets/geeb-icon.png" width="36" height="36" alt="">
       Geeb
     </a>
-    <nav aria-label="On this page">
+    <button class="menu-toggle" type="button" aria-label="Page menu" aria-controls="page-nav" aria-expanded="false" hidden>
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+    <nav id="page-nav" aria-label="On this page">
       <a href="#features">Features</a>
-      <a href="#screenshots">Screenshots</a>
+      <a href="#screenshots">Previews</a>
       <a href="#privacy">Privacy</a>
     </nav>
-    <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" hidden>
-      <span class="moon-icon" aria-hidden="true"></span>
-      Dark theme
+    <button class="theme-toggle" id="theme-toggle" type="button" hidden>
+      <svg class="icon sun" aria-hidden="true" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+      </svg>
+      <svg class="icon moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/></svg>
+      <span>Dark theme</span>
     </button>
   </header>
 
   <main class="wrap" id="main" tabindex="-1">
     <section class="hero" id="top" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow">Free and open-source for Android</p>
-        <h1 id="hero-title">Geeb</h1>
-        <p class="tagline">Your cards, close at hand.</p>
-        <p class="hero-summary">Look up your bank card details at checkout with a personal wallet that stays on your phone.</p>
+      <div>
+        <p class="platform">Free and open source for Android</p>
+        <h1 id="hero-title">Look up your card details offline</h1>
+        <p class="summary">Keep your cards on your phone. At checkout, unlock a card to see its payment details.</p>
         <div class="actions">
-          <a class="button button-primary" id="download-apk" href="https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk">
-            <span class="download-icon" aria-hidden="true"></span>
+          <a class="button primary" id="download-apk" href="https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
             Download APK
           </a>
-          <a class="button button-outline" id="support-geeb" href="https://paypal.me/BsamAlAraby" target="_blank" rel="noopener noreferrer">
-            Support Geeb<span class="sr-only"> (opens in a new tab)</span>
-          </a>
-          <a class="button button-text" href="https://github.com/bassam-alaraby/geeb">GitHub <span aria-hidden="true">↗</span></a>
+          <a class="button" href="https://github.com/bassam-alaraby/geeb">GitHub <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         </div>
         <p class="install-note">Signed APK for Android 8.0 and up</p>
       </div>
-      <div class="hero-art">
-        <img src="assets/geeb-icon.png" width="192" height="192" alt="Geeb app icon showing a green wallet with two cards">
+      <div class="stack" role="img" aria-label="Geeb preview with Travel Card, Online Prepaid and Everyday Debit stacked together">
+        <div class="card travel"><div>Travel Card <span>Visa</span></div></div>
+        <div class="card online"><div>Online Prepaid <span>Meeza</span></div></div>
+        <div class="card everyday">
+          <div>Everyday Debit <span class="mastercard">Mastercard</span></div>
+          <span class="chip"></span>
+          <div class="tags"><span>Debit</span></div>
+        </div>
       </div>
     </section>
 
     <section class="section" id="features" aria-labelledby="features-title">
       <h2 id="features-title">Built for quick lookups</h2>
       <div class="features">
-        <article class="feature">
-          <span class="feature-icon lock-icon" aria-hidden="true"></span>
-          <h3>Protected card backs</h3>
-          <p>Payment details are encrypted on your phone. Use strong biometric authentication or your phone’s PIN, pattern, or password to reveal a card back.</p>
+        <article>
+          <h3>Unlock the card back</h3>
+          <p>Geeb encrypts payment details on your phone. Reveal them with strong biometrics or your phone’s PIN, pattern or password.</p>
         </article>
-        <article class="feature">
-          <span class="feature-icon stack-icon" aria-hidden="true"></span>
+        <article>
           <h3>Find the right card</h3>
-          <p>Browse your offline card stack, filter with reusable tags, and drag cards into the order you want.</p>
+          <p>Filter your stack with reusable tags like Travel or Debit. Drag the cards you use most to the front.</p>
         </article>
-        <article class="feature">
-          <span class="feature-icon settings-icon" aria-hidden="true"></span>
-          <h3>Make it yours</h3>
-          <p>Choose what appears on card fronts with Card Visibility. Set a light or dark theme, or follow your system.</p>
+        <article>
+          <h3>Choose what’s visible</h3>
+          <p>Use Card Visibility to choose which details appear on the front. Pick a light or dark theme, or follow your phone’s settings.</p>
         </article>
       </div>
     </section>
 
     <section class="section" id="screenshots" aria-labelledby="screenshots-title">
-      <h2 id="screenshots-title">Screenshots</h2>
-      <p class="section-summary">These are placeholders for upcoming screenshots of Geeb.</p>
-      <div class="screenshot-grid">
-        <div class="screenshot screenshot-light">
-          <span class="image-icon" aria-hidden="true"></span>
-          <p>Light theme</p>
-        </div>
-        <div class="screenshot screenshot-dark">
-          <span class="image-icon" aria-hidden="true"></span>
-          <p>Dark theme</p>
-        </div>
+      <h2 id="screenshots-title">Wallet previews</h2>
+      <div class="previews">
+        <figure>
+          <div class="wallet light" role="img" aria-label="Travel filter showing Travel Card, tagged Travel and Credit">
+            <div class="wallet-title"><img src="assets/geeb-icon.png" width="28" height="28" alt="">Geeb</div>
+            <div class="filters"><span>All</span><span class="selected">Travel</span><span>Credit</span><span>Debit</span><span>Online</span></div>
+            <div class="card travel">
+              <div>Travel Card <span>Visa</span></div>
+              <span class="chip"></span>
+              <div class="tags"><span>Travel</span><span>Credit</span></div>
+            </div>
+          </div>
+          <figcaption>Light theme</figcaption>
+        </figure>
+        <figure>
+          <div class="wallet dark" role="img" aria-label="Online filter showing Online Prepaid, tagged Online and Prepaid">
+            <div class="wallet-title"><img src="assets/geeb-icon.png" width="28" height="28" alt="">Geeb</div>
+            <div class="filters"><span>All</span><span>Travel</span><span>Credit</span><span>Debit</span><span class="selected">Online</span></div>
+            <div class="card online">
+              <div>Online Prepaid <span>Meeza</span></div>
+              <span class="chip"></span>
+              <div class="tags"><span>Online</span><span>Prepaid</span></div>
+            </div>
+          </div>
+          <figcaption>Dark theme</figcaption>
+        </figure>
       </div>
     </section>
 
     <div class="section details">
-      <section class="privacy-card" id="privacy" aria-labelledby="privacy-title">
+      <section id="privacy" aria-labelledby="privacy-title">
         <h2 id="privacy-title">Your data stays on your phone</h2>
-        <p>Geeb has no internet permission, backend, analytics, cloud sync, or backups. If you uninstall Geeb or move to another phone, you’ll need to re-enter your cards.</p>
+        <p>Geeb has no internet permission, backend, analytics, cloud sync or backups. If you uninstall Geeb or switch phones, you’ll need to enter your cards again.</p>
       </section>
-      <section class="support-card" aria-labelledby="support-title">
+      <section aria-labelledby="support-title">
         <h2 id="support-title">Support Geeb</h2>
-        <p>The PayPal link supports the maintainer. Supporting Geeb is optional, and every feature is free for everyone.</p>
+        <p>Every feature is free. You can support the maintainer with an optional donation.</p>
+        <a class="support" id="support-geeb" href="https://paypal.me/BsamAlAraby" target="_blank" rel="noopener noreferrer">Donate via PayPal <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg><span class="sr-only"> (opens in a new tab)</span></a>
       </section>
     </div>
   </main>

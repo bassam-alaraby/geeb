@@ -20,7 +20,9 @@
     }
 
     function updateToggle() {
-      toggle.setAttribute("aria-pressed", String(isDark()));
+      const dark = isDark();
+      toggle.classList.toggle("show-sun", dark);
+      toggle.querySelector("span").textContent = dark ? "Light theme" : "Dark theme";
     }
 
     toggle.addEventListener("click", () => {
@@ -36,5 +38,27 @@
     systemTheme.addEventListener("change", updateToggle);
     updateToggle();
     toggle.hidden = false;
+
+    const menu = document.querySelector(".menu-toggle");
+    const nav = document.getElementById("page-nav");
+    const closeMenu = () => menu.setAttribute("aria-expanded", "false");
+
+    menu.hidden = false;
+    menu.addEventListener("click", () => {
+      menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true"));
+    });
+    document.addEventListener("click", (event) => {
+      if (!menu.contains(event.target)) closeMenu();
+    });
+    document.addEventListener("focusin", (event) => {
+      if (!menu.contains(event.target) && !nav.contains(event.target)) closeMenu();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+        closeMenu();
+        menu.focus();
+      }
+    });
+    window.matchMedia("(max-width: 46rem)").addEventListener("change", closeMenu);
   });
 })();
