@@ -11,8 +11,18 @@ You can also run `adb install -r geeb.apk` from a connected computer.
 Install over the existing app to preserve cards and settings. Owners on
 v0.1.0 will need to install the first release with in-app updates this way.
 **Uninstalling erases the wallet.** Backups and device transfer are disabled.
-A debug build and the public release use different keys. Keep debug builds
-on a separate test device or profile.
+
+### Trying Geeb Debug
+
+Current debug builds install as **Geeb Debug** (`dev.geeb.wallet.debug`)
+alongside **Geeb** (`dev.geeb.wallet`). The debug wallet starts empty and
+uses separate storage. Use fictitious cards only. If Android asks to replace
+or uninstall the regular Geeb app, cancel. Older debug APKs shared the
+release application ID.
+
+To test an in-place upgrade, use two builds with the same application ID
+and signing key on a dedicated test device. A public APK cannot update
+Geeb Debug.
 
 To check a download, compare the signing certificate SHA-256 digest with a
 trusted previous release. Use Android SDK Build Tools with `ANDROID_HOME` set.

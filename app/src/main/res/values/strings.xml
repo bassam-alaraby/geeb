@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Geeb</string>
+    <string name="launcher_name">@string/app_name</string>
     <string name="empty_wallet_title">Your wallet is empty</string>
     <string name="empty_wallet_body">Cards you add stay on this device and work offline.</string>
     <string name="action_preview_demo">Preview demo cards</string>
