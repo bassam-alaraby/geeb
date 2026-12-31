@@ -76,6 +76,7 @@ a { color: var(--primary); }
 .announcement { background: color-mix(in srgb, var(--primary) 10%, var(--canvas)); font-size: 0.875rem; }
 .announcement .wrap { display: flex; align-items: center; gap: 8px; }
 .announcement p { flex: 1; text-align: center; padding-block: 8px; text-wrap: pretty; }
+.upgrade-short { display: none; }
 .announcement a { white-space: nowrap; margin-inline-start: 4px; font-weight: 600; }
 .announcement a:hover, summary:hover { text-decoration: underline; text-underline-offset: 3px; }
 .announcement button {
@@ -277,7 +278,19 @@ summary { width: fit-content; padding-block: 12px; color: var(--primary); font-w
 @media (max-width: 46rem) {
   .wrap { width: calc(100% - 40px); }
   .site-header { position: relative; flex-wrap: wrap; min-height: 68px; gap: 4px; }
-  .announcement p { text-align: left; }
+  .announcement .wrap { gap: 4px; }
+  .announcement p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 12px;
+    text-align: left;
+    line-height: 1.4;
+  }
+  .announcement a { margin: 0; padding-block: 3px; }
+  .announcement button { flex: none; margin-inline-end: -12px; }
+  .upgrade-note { display: none; }
+  .upgrade-short { display: block; flex-basis: 100%; color: var(--muted); }
   .announcement:not([hidden]) ~ main .hero { padding-top: 20px; }
   .brand { margin-inline-end: auto; }
   .menu-toggle:not([hidden]) {
