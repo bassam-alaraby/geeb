@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,6 +144,13 @@ fun UpdatesScreen(
     onDownloadUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onAllowInstallSource: () -> Unit = {},
+    autoCheckEnabled: Boolean = true,
+    autoDownloadOnWifiEnabled: Boolean = false,
+    onAutoCheckEnabledChange: ((Boolean) -> Unit)? = null,
+    onAutoDownloadOnWifiEnabledChange: ((Boolean) -> Unit)? = null,
+    showNotificationRationale: Boolean = false,
+    onAllowNotifications: (() -> Unit)? = null,
+    onDismissNotificationRationale: (() -> Unit)? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -398,6 +409,44 @@ fun UpdatesScreen(
                     }
                 }
 
+                if (onAutoCheckEnabledChange != null || onAutoDownloadOnWifiEnabledChange != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("updates_preferences_group"),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            UpdatePreferenceSwitchRow(
+                                title = stringResource(R.string.updates_auto_check_title),
+                                subtitle = stringResource(R.string.updates_auto_check_subtitle),
+                                checked = autoCheckEnabled,
+                                enabled = onAutoCheckEnabledChange != null,
+                                testTag = "updates_auto_check_toggle",
+                                onCheckedChange = { onAutoCheckEnabledChange?.invoke(it) },
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            val wifiSubtitle = if (!autoCheckEnabled && autoDownloadOnWifiEnabled) {
+                                stringResource(R.string.updates_auto_wifi_saved_hint)
+                            } else {
+                                stringResource(R.string.updates_auto_wifi_subtitle)
+                            }
+                            UpdatePreferenceSwitchRow(
+                                title = stringResource(R.string.updates_auto_wifi_title),
+                                subtitle = wifiSubtitle,
+                                checked = autoCheckEnabled && autoDownloadOnWifiEnabled,
+                                enabled = autoCheckEnabled && onAutoDownloadOnWifiEnabledChange != null,
+                                testTag = "updates_auto_wifi_toggle",
+                                onCheckedChange = { onAutoDownloadOnWifiEnabledChange?.invoke(it) },
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = stringResource(R.string.updates_privacy_note),
                     style = MaterialTheme.typography.labelMedium,
@@ -407,6 +456,84 @@ fun UpdatesScreen(
                 )
             }
         }
+    }
+
+    if (showNotificationRationale) {
+        AlertDialog(
+            onDismissRequest = { onDismissNotificationRationale?.invoke() },
+            title = {
+                Text(text = stringResource(R.string.updates_notification_rationale_title))
+            },
+            text = {
+                Text(text = stringResource(R.string.updates_notification_rationale_body))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onAllowNotifications?.invoke() },
+                    modifier = Modifier.testTag("updates_notification_allow"),
+                ) {
+                    Text(text = stringResource(R.string.updates_notification_allow))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { onDismissNotificationRationale?.invoke() },
+                    modifier = Modifier.testTag("updates_notification_not_now"),
+                ) {
+                    Text(text = stringResource(R.string.updates_notification_not_now))
+                }
+            },
+            modifier = Modifier.testTag("updates_notification_rationale_dialog"),
+        )
+    }
+}
+
+@Composable
+private fun UpdatePreferenceSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                },
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = if (enabled) 1f else 0.7f,
+                ),
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+        )
     }
 }
 

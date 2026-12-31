@@ -1,13 +1,18 @@
 package dev.geeb.wallet
 
 import dev.geeb.wallet.update.ApkDownloadResult
+import dev.geeb.wallet.update.DownloadAbortSignal
 import dev.geeb.wallet.update.GitHubApkDownloader
 import dev.geeb.wallet.update.HttpStreamResponse
 import dev.geeb.wallet.update.HttpStreamTransport
 import dev.geeb.wallet.update.ReleaseInfo
 import dev.geeb.wallet.update.StorageSpaceChecker
 import dev.geeb.wallet.update.UpdateFailureReason
+import dev.geeb.wallet.update.WifiNetworkSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -215,5 +220,69 @@ class GitHubApkDownloaderTest {
             downloader.download(release(payload), target) { _, _ -> },
         )
         assertFalse(target.exists())
+    }
+
+    @Test
+    fun bindsWifiSessionAcrossRedirectsAndAbortsImmediatelyOnWifiLossWithoutFallback() = runBlocking {
+        val payload = ByteArray(16_384) { 7 }
+        val target = tempFolder.newFile("wifi.apk")
+        val redirectUrl = "https://objects.githubusercontent.com/geeb/v1.1.0/geeb.apk"
+        val wifiValid = AtomicBoolean(true)
+        val closedCount = AtomicInteger(0)
+        val seenSessions = mutableListOf<WifiNetworkSession?>()
+        val abortSignal = DownloadAbortSignal()
+        val wifiSession = WifiNetworkSession(
+            id = "wifi-1",
+            isValid = { wifiValid.get() },
+        )
+        val stream = object : InputStream() {
+            private var returned = 0
+            override fun read(): Int {
+                returned++
+                if (returned == 1) return 7
+                // Simulate Wi-Fi dropping mid-transfer.
+                wifiValid.set(false)
+                abortSignal.abort()
+                throw IOException("Socket closed after Wi-Fi loss")
+            }
+        }
+        val downloader = GitHubApkDownloader(
+            transport = object : HttpStreamTransport {
+                override fun openStream(url: String, headers: Map<String, String>): HttpStreamResponse =
+                    error("Must pass wifiSession for bound Wi-Fi downloads")
+
+                override fun openStream(
+                    url: String,
+                    headers: Map<String, String>,
+                    wifiSession: WifiNetworkSession?,
+                ): HttpStreamResponse {
+                    seenSessions += wifiSession
+                    return if (url != redirectUrl) {
+                        HttpStreamResponse(302, mapOf("Location" to redirectUrl), 0L, null)
+                    } else {
+                        HttpStreamResponse(
+                            statusCode = 200,
+                            headers = emptyMap(),
+                            contentLength = payload.size.toLong(),
+                            stream = stream,
+                            close = { closedCount.incrementAndGet() },
+                        )
+                    }
+                }
+            },
+            availableSpaceBytes = StorageSpaceChecker { 50_000_000L },
+        )
+
+        var cancelled = false
+        try {
+            downloader.download(release(payload), target, wifiSession, abortSignal) { _, _ -> }
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+
+        assertTrue("Expected immediate cancellation on Wi-Fi loss", cancelled)
+        assertEquals(listOf<WifiNetworkSession?>(wifiSession, wifiSession), seenSessions)
+        assertTrue("Expected active HTTP response closed on abort", closedCount.get() >= 1)
+        assertFalse("Partial APK must be deleted on Wi-Fi loss", target.exists())
     }
 }

@@ -136,6 +136,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.work.runtime.ktx)
 
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)

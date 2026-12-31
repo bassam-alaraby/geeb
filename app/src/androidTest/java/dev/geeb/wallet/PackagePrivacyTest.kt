@@ -43,18 +43,27 @@ class PackagePrivacyTest {
             "Geeb updater requires REQUEST_INSTALL_PACKAGES for owner-confirmed installation",
             "android.permission.REQUEST_INSTALL_PACKAGES" in requestedPermissions,
         )
-        assertFalse(
-            "Geeb must not request ACCESS_NETWORK_STATE permission for manual checks",
+        assertTrue(
+            "Geeb updater declares POST_NOTIFICATIONS for optional release alerts (#28)",
+            "android.permission.POST_NOTIFICATIONS" in requestedPermissions,
+        )
+        assertTrue(
+            "Geeb updater uses ACCESS_NETWORK_STATE for WorkManager and unmetered Wi-Fi checks (#28)",
             "android.permission.ACCESS_NETWORK_STATE" in requestedPermissions,
         )
         assertFalse(
-            "Geeb must not request ACCESS_WIFI_STATE permission for manual checks",
+            "Geeb must not request ACCESS_WIFI_STATE permission",
             "android.permission.ACCESS_WIFI_STATE" in requestedPermissions,
         )
         val dynamicReceiverPermission = "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         val unexpectedPermissions = requestedPermissions - setOf(
             "android.permission.INTERNET",
             "android.permission.REQUEST_INSTALL_PACKAGES",
+            "android.permission.POST_NOTIFICATIONS",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.WAKE_LOCK",
+            "android.permission.RECEIVE_BOOT_COMPLETED",
+            "android.permission.FOREGROUND_SERVICE",
             "android.permission.USE_BIOMETRIC",
             "android.permission.USE_FINGERPRINT",
             dynamicReceiverPermission,

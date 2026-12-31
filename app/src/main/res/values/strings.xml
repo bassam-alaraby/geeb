@@ -240,4 +240,19 @@
     <string name="updates_error_install_cancelled">Installation was cancelled. You can install when ready.</string>
     <string name="updates_error_install_failed">Could not open the Android installer. Try again.</string>
     <string name="updates_privacy_note">Checks public GitHub Releases over HTTPS with no wallet data or identifiers.</string>
+    <string name="updates_auto_check_title">Automatic checks</string>
+    <string name="updates_auto_check_subtitle">Roughly daily when connected</string>
+    <string name="updates_auto_wifi_title">Auto-download on Wi-Fi</string>
+    <string name="updates_auto_wifi_subtitle">Stops if Wi-Fi is lost</string>
+    <string name="updates_auto_wifi_saved_hint">Saved while automatic checks are off</string>
+    <string name="updates_notification_channel_name">App updates</string>
+    <string name="updates_notification_channel_description">Quiet alerts when a newer stable Geeb release is available or ready to install.</string>
+    <string name="updates_notification_available_title">Geeb %1$s available</string>
+    <string name="updates_notification_available_body">Open Updates to review and download.</string>
+    <string name="updates_notification_ready_title">Geeb %1$s ready to install</string>
+    <string name="updates_notification_ready_body">Verified and waiting for your confirmation in Updates.</string>
+    <string name="updates_notification_rationale_title">Update notifications</string>
+    <string name="updates_notification_rationale_body">Geeb sends one quiet notification per new release and updates it when the download is ready. Updates never interrupt checkout.</string>
+    <string name="updates_notification_allow">Allow notifications</string>
+    <string name="updates_notification_not_now">Not now</string>
 </resources>

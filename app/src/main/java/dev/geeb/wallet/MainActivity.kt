@@ -1,5 +1,6 @@
 package dev.geeb.wallet
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -52,18 +53,12 @@ import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
 import dev.geeb.wallet.ui.wallet.settingsUpdateStatusText
-import dev.geeb.wallet.update.AndroidApkArchiveInspector
 import dev.geeb.wallet.update.AndroidApkInstaller
-import dev.geeb.wallet.update.ApkVerifier
-import dev.geeb.wallet.update.GitHubApkDownloader
-import dev.geeb.wallet.update.GitHubReleaseSource
+import dev.geeb.wallet.update.AndroidUpdateNotifier
 import dev.geeb.wallet.update.UpdateController
-import dev.geeb.wallet.update.UpdateStorage
-import dev.geeb.wallet.update.androidStorageSpaceChecker
+import dev.geeb.wallet.update.UpdateRuntime
 import dev.geeb.wallet.update.hasAvailableUpdate
-import dev.geeb.wallet.update.readInstalledAppIdentity
 import kotlinx.coroutines.launch
-import java.io.File
 import java.io.IOException
 
 private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
@@ -78,6 +73,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var authenticator: CardAuthenticator
     private lateinit var clipboardController: SecureClipboardController
     private lateinit var updateController: UpdateController
+    private lateinit var apkInstaller: AndroidApkInstaller
     private val revealController = RevealSessionController(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
@@ -86,6 +82,13 @@ class MainActivity : FragmentActivity() {
     private var themeMode by mutableStateOf(AppThemeMode.SYSTEM)
     private var walletLoadError by mutableStateOf(false)
     private var isUpdatesOpen by mutableStateOf(false)
+    private var showNotificationRationale by mutableStateOf(false)
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        showNotificationRationale = false
+    }
 
     private val installPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -149,25 +152,17 @@ class MainActivity : FragmentActivity() {
             scheduler = MainLooperCleanupScheduler(),
             labelProvider = { field -> appContext.getString(field.labelRes) },
         )
-        val installedIdentity = readInstalledAppIdentity(appContext)
-        updateController = UpdateController(
-            installedVersion = installedIdentity.appVersion,
-            releaseSource = GitHubReleaseSource(expectedPackageName = installedIdentity.packageName),
-            storage = UpdateStorage(File(appContext.filesDir, "updates")),
-            apkDownloader = GitHubApkDownloader(availableSpaceBytes = androidStorageSpaceChecker()),
-            apkVerifier = ApkVerifier(
-                installed = installedIdentity,
-                inspector = AndroidApkArchiveInspector(appContext),
-            ),
-            apkInstaller = AndroidApkInstaller(
-                context = appContext,
-                startPermissionSettings = { intent -> installPermissionLauncher.launch(intent) },
-                startInstaller = { intent -> installApkLauncher.launch(intent) },
-            ),
+        updateController = UpdateRuntime.get(appContext).controller
+        apkInstaller = AndroidApkInstaller(
+            context = appContext,
+            startPermissionSettings = { intent -> installPermissionLauncher.launch(intent) },
+            startInstaller = { intent -> installApkLauncher.launch(intent) },
         )
+        updateController.attachInstaller(apkInstaller)
 
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         loadOwnerFronts()
+        handleUpdateNavigationIntent(intent)
 
         setContent {
             val useDarkTheme = themeMode.isDark(isSystemInDarkTheme())
@@ -254,7 +249,7 @@ class MainActivity : FragmentActivity() {
                     installedVersion = updateController.installedVersion.versionName,
                     updateStatus = settingsUpdateStatusText(updateController.state),
                     hasUpdateIndicator = updateController.state.hasAvailableUpdate,
-                    onOpenUpdates = { isUpdatesOpen = true },
+                    onOpenUpdates = ::openUpdatesScreen,
                 )
                     if (isUpdatesOpen) {
                         UpdatesScreen(
@@ -276,12 +271,41 @@ class MainActivity : FragmentActivity() {
                             onAllowInstallSource = {
                                 updateController.openInstallPermissionSettings()
                             },
-                            onClose = { isUpdatesOpen = false },
+                            autoCheckEnabled = updateController.preferences.autoCheckEnabled,
+                            autoDownloadOnWifiEnabled = updateController.preferences.autoDownloadOnWifiEnabled,
+                            onAutoCheckEnabledChange = { enabled ->
+                                updateController.setAutoCheckEnabled(enabled)
+                            },
+                            onAutoDownloadOnWifiEnabledChange = { enabled ->
+                                updateController.setAutoDownloadOnWifiEnabled(enabled)
+                            },
+                            showNotificationRationale = showNotificationRationale,
+                            onAllowNotifications = {
+                                updateController.markNotificationPermissionPromptShown()
+                                showNotificationRationale = false
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onDismissNotificationRationale = {
+                                updateController.markNotificationPermissionPromptShown()
+                                showNotificationRationale = false
+                            },
+                            onClose = {
+                                showNotificationRationale = false
+                                isUpdatesOpen = false
+                            },
                         )
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateNavigationIntent(intent)
     }
 
     override fun onUserInteraction() {
@@ -292,6 +316,9 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         revealController.onAppResumed()
+        if (::updateController.isInitialized) {
+            updateController.syncWithInstalledVersion()
+        }
     }
 
     override fun onPause() {
@@ -315,8 +342,28 @@ class MainActivity : FragmentActivity() {
 
     override fun onDestroy() {
         revealController.closeCard()
+        if (::updateController.isInitialized && ::apkInstaller.isInitialized) {
+            updateController.detachInstaller(apkInstaller)
+        }
         unregisterReceiver(screenOffReceiver)
         super.onDestroy()
+    }
+
+    private fun handleUpdateNavigationIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(AndroidUpdateNotifier.EXTRA_OPEN_UPDATES, false) == true) {
+            intent.removeExtra(AndroidUpdateNotifier.EXTRA_OPEN_UPDATES)
+            revealController.closeCard()
+            openUpdatesScreen()
+        }
+    }
+
+    private fun openUpdatesScreen() {
+        isUpdatesOpen = true
+        if (AndroidUpdateNotifier.needsRuntimePermission(this) &&
+            !updateController.preferences.notificationPermissionPromptShown
+        ) {
+            showNotificationRationale = true
+        }
     }
 
     private fun loadOwnerFronts() {

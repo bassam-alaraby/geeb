@@ -23,6 +23,13 @@ data class HttpStreamResponse(
 fun interface HttpStreamTransport {
     @Throws(IOException::class)
     fun openStream(url: String, headers: Map<String, String>): HttpStreamResponse
+
+    @Throws(IOException::class)
+    fun openStream(
+        url: String,
+        headers: Map<String, String>,
+        wifiSession: WifiNetworkSession?,
+    ): HttpStreamResponse = openStream(url, headers)
 }
 
 fun interface StorageSpaceChecker {
@@ -40,6 +47,14 @@ interface ApkDownloader {
         destination: File,
         onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
     ): ApkDownloadResult
+
+    suspend fun download(
+        release: ReleaseInfo,
+        destination: File,
+        wifiSession: WifiNetworkSession?,
+        abortSignal: DownloadAbortSignal?,
+        onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
+    ): ApkDownloadResult = download(release, destination, onProgress)
 }
 
 /**
@@ -49,8 +64,21 @@ class HttpsUrlConnectionStreamTransport(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 30_000,
 ) : HttpStreamTransport {
-    override fun openStream(url: String, headers: Map<String, String>): HttpStreamResponse {
-        val connection = (URL(url).openConnection() as HttpsURLConnection).apply {
+    override fun openStream(url: String, headers: Map<String, String>): HttpStreamResponse =
+        openStream(url, headers, wifiSession = null)
+
+    override fun openStream(
+        url: String,
+        headers: Map<String, String>,
+        wifiSession: WifiNetworkSession?,
+    ): HttpStreamResponse {
+        val parsedUrl = URL(url)
+        val rawConnection = if (wifiSession != null) {
+            wifiSession.openHttpsConnection(parsedUrl)
+        } else {
+            parsedUrl.openConnection() as HttpsURLConnection
+        }
+        val connection = rawConnection.apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
             useCaches = false
@@ -100,7 +128,27 @@ class GitHubApkDownloader(
         release: ReleaseInfo,
         destination: File,
         onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
+    ): ApkDownloadResult = download(
+        release = release,
+        destination = destination,
+        wifiSession = null,
+        abortSignal = null,
+        onProgress = onProgress,
+    )
+
+    override suspend fun download(
+        release: ReleaseInfo,
+        destination: File,
+        wifiSession: WifiNetworkSession?,
+        abortSignal: DownloadAbortSignal?,
+        onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
     ): ApkDownloadResult = withContext(Dispatchers.IO) {
+        fun checkNotAborted() {
+            if (abortSignal?.isAborted == true || wifiSession?.isValid() == false) {
+                throw CancellationException("Download aborted")
+            }
+        }
+
         val expectedUrl = ReleaseMetadataParser.expectedAssetUrl(
             release.tagName,
             ReleaseMetadataParser.ASSET_APK_NAME,
@@ -129,19 +177,26 @@ class GitHubApkDownloader(
         var response: HttpStreamResponse? = null
         try {
             for (attempt in 0..GitHubHttpsPolicy.MAX_REDIRECTS) {
+                checkNotAborted()
                 if (!GitHubHttpsPolicy.isAllowedHttpsUrl(currentUrl, GitHubHttpsPolicy.ASSET_HOSTS)) {
                     destination.delete()
                     return@withContext ApkDownloadResult.Failure(UpdateFailureReason.MALFORMED)
                 }
                 val res = try {
-                    transport.openStream(currentUrl, headers)
+                    if (wifiSession != null) {
+                        transport.openStream(currentUrl, headers, wifiSession)
+                    } else {
+                        transport.openStream(currentUrl, headers)
+                    }
                 } catch (_: IOException) {
                     destination.delete()
+                    checkNotAborted()
                     return@withContext ApkDownloadResult.Failure(UpdateFailureReason.OFFLINE)
                 }
                 when (res.statusCode) {
                     in 200..299 -> {
                         response = res
+                        abortSignal?.registerClosable(res.close)
                         break
                     }
                     301, 302, 303, 307, 308 -> {
@@ -163,6 +218,7 @@ class GitHubApkDownloader(
                 }
             }
 
+            checkNotAborted()
             val activeResponse = response ?: run {
                 destination.delete()
                 return@withContext ApkDownloadResult.Failure(UpdateFailureReason.MALFORMED)
@@ -183,8 +239,10 @@ class GitHubApkDownloader(
                 destination.outputStream().use { output ->
                     while (true) {
                         coroutineContext.ensureActive()
+                        checkNotAborted()
                         val read = stream.read(buffer)
                         if (read == -1) break
+                        checkNotAborted()
                         totalRead += read
                         if (totalRead > release.sizeBytes) {
                             destination.delete()
@@ -193,6 +251,7 @@ class GitHubApkDownloader(
                         output.write(buffer, 0, read)
                         onProgress(totalRead, release.sizeBytes)
                     }
+                    checkNotAborted()
                     output.fd.sync()
                 }
             }
@@ -208,6 +267,9 @@ class GitHubApkDownloader(
             throw e
         } catch (e: IOException) {
             destination.delete()
+            if (abortSignal?.isAborted == true || wifiSession?.isValid() == false) {
+                throw CancellationException("Download aborted", e)
+            }
             ApkDownloadResult.Failure(
                 if (isNoSpaceError(e)) {
                     UpdateFailureReason.INSUFFICIENT_STORAGE
@@ -216,6 +278,7 @@ class GitHubApkDownloader(
                 },
             )
         } finally {
+            abortSignal?.clearClosable()
             response?.close?.invoke()
         }
     }

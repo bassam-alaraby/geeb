@@ -12,6 +12,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,6 +47,10 @@ import dev.geeb.wallet.update.ReleaseInfo
 import dev.geeb.wallet.update.ReleaseMetadataParser
 import dev.geeb.wallet.update.UpdateController
 import dev.geeb.wallet.update.UpdateFailureReason
+import dev.geeb.wallet.update.UpdateNotificationStage
+import dev.geeb.wallet.update.UpdateNotifier
+import dev.geeb.wallet.update.UpdatePreferencesStore
+import dev.geeb.wallet.update.UpdateScheduler
 import dev.geeb.wallet.update.UpdateStorage
 import dev.geeb.wallet.update.hasAvailableUpdate
 import kotlinx.coroutines.CompletableDeferred
@@ -456,6 +464,104 @@ class WalletUpdatesTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Installation was cancelled. You can install when ready.").assertIsDisplayed()
             composeRule.onNodeWithTag("updates_install_button").assertIsDisplayed()
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun controlsAutoChecksWifiPreferenceRestorationAndFirstVisitNotificationRationale() {
+        val tempRoot = createTempDirectory("geeb-auto-ui-test").toFile()
+        try {
+            val prefsStore = UpdatePreferencesStore(tempRoot)
+            val scheduler = object : UpdateScheduler {
+                override fun schedulePeriodicChecks() {}
+                override fun cancelPeriodicChecks() {}
+                override fun enqueueAutoDownload(versionCode: Long) {}
+                override fun cancelAutoDownload() {}
+                override fun cancelAllAutomaticWork() {}
+            }
+            val notifier = object : UpdateNotifier {
+                override fun showUpdateNotification(release: ReleaseInfo, stage: UpdateNotificationStage) {}
+                override fun clearUpdateNotification() {}
+            }
+            val controller = UpdateController(
+                installedVersion = installed,
+                releaseSource = {
+                    val (releases, meta) = releaseResponse("v1.1.0", 3L, "1.1.0")
+                    GitHubReleaseSource(
+                        HttpTransport { url, _, _ ->
+                            if (url == ReleaseMetadataParser.RELEASES_API_URL) {
+                                HttpGetResponse(200, emptyMap(), releases)
+                            } else {
+                                HttpGetResponse(200, emptyMap(), meta)
+                            }
+                        },
+                    ).fetchLatestStableRelease()
+                },
+                preferencesStore = prefsStore,
+                scheduler = scheduler,
+                notifier = notifier,
+            )
+
+            var permissionRequested = false
+            composeRule.setContent {
+                val scope = rememberCoroutineScope()
+                var showRationale by remember { mutableStateOf(true) }
+                GeebTheme {
+                    UpdatesScreen(
+                        installedVersion = controller.installedVersion,
+                        updateState = controller.state,
+                        onCheckForUpdates = { scope.launch { controller.checkForUpdates() } },
+                        autoCheckEnabled = controller.preferences.autoCheckEnabled,
+                        autoDownloadOnWifiEnabled = controller.preferences.autoDownloadOnWifiEnabled,
+                        onAutoCheckEnabledChange = { controller.setAutoCheckEnabled(it) },
+                        onAutoDownloadOnWifiEnabledChange = { controller.setAutoDownloadOnWifiEnabled(it) },
+                        showNotificationRationale = showRationale,
+                        onAllowNotifications = {
+                            controller.markNotificationPermissionPromptShown()
+                            permissionRequested = true
+                            showRationale = false
+                        },
+                        onDismissNotificationRationale = {
+                            controller.markNotificationPermissionPromptShown()
+                            showRationale = false
+                        },
+                        onClose = {},
+                    )
+                }
+            }
+
+            // First-visit rationale dialog explains notifications inside UpdatesScreen.
+            composeRule.onNodeWithTag("updates_notification_rationale_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("updates_notification_not_now").performClick()
+            composeRule.onAllNodesWithTag("updates_notification_rationale_dialog").assertCountEquals(0)
+            assertTrue(controller.preferences.notificationPermissionPromptShown)
+            assertFalse(permissionRequested)
+
+            // Defaults: Automatic checks ON, Auto-download on Wi-Fi OFF.
+            composeRule.onNodeWithTag("updates_auto_check_toggle").performScrollTo().assertIsOn().assertIsEnabled()
+            composeRule.onNodeWithTag("updates_auto_wifi_toggle").performScrollTo().assertIsOff().assertIsEnabled()
+
+            // Enable Wi-Fi auto-download, then disable automatic checks -> Wi-Fi toggle disabled & remembered.
+            composeRule.onNodeWithTag("updates_auto_wifi_toggle").performClick()
+            composeRule.onNodeWithTag("updates_auto_wifi_toggle").assertIsOn()
+            composeRule.onNodeWithTag("updates_auto_check_toggle").performClick()
+            composeRule.onNodeWithTag("updates_auto_check_toggle").assertIsOff()
+            composeRule.onNodeWithTag("updates_auto_wifi_toggle").assertIsNotEnabled().assertIsOff()
+            composeRule.onNodeWithText("Saved while automatic checks are off").assertIsDisplayed()
+            assertTrue(prefsStore.load().autoDownloadOnWifiEnabled)
+            assertFalse(prefsStore.load().autoCheckEnabled)
+
+            // Manual check still works while automatic checks are off.
+            composeRule.onNodeWithTag("updates_check_button").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Version 1.1.0").assertIsDisplayed()
+
+            // Re-enabling automatic checks restores the remembered Wi-Fi toggle state.
+            composeRule.onNodeWithTag("updates_auto_check_toggle").performScrollTo().performClick()
+            composeRule.onNodeWithTag("updates_auto_check_toggle").assertIsOn()
+            composeRule.onNodeWithTag("updates_auto_wifi_toggle").performScrollTo().assertIsEnabled().assertIsOn()
         } finally {
             tempRoot.deleteRecursively()
         }

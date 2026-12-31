@@ -36,8 +36,14 @@ follow [ADR-0003](docs/adr/0003-update-only-network-access.md):
 - The `INTERNET` permission is used only for HTTPS checks and APK downloads
   from public GitHub Releases (`api.github.com` and `github.com` release
   assets), with no credentials, wallet data, or user/device/installation
-  identifiers. `REQUEST_INSTALL_PACKAGES` is used only when the owner taps
-  **Install update** to confirm a verified APK in Android's installer.
+  identifiers. `ACCESS_NETWORK_STATE` (plus WorkManager's `WAKE_LOCK`,
+  `RECEIVE_BOOT_COMPLETED`, and `FOREGROUND_SERVICE` declarations) supports
+  roughly daily background checks and unmetered Wi-Fi auto-downloads that
+  stop on Wi-Fi loss. Automatic checks default on and can be turned off;
+  Wi-Fi auto-downloads default off. `POST_NOTIFICATIONS` is optional and
+  requested only on the first visit to **Updates**.
+  `REQUEST_INSTALL_PACKAGES` is used only when the owner taps **Install update**
+  to confirm a verified APK in Android's installer.
 - No backend, analytics, crash reporting, WebView, or cloud sync.
 - Backups and device transfers are disabled (`allowBackup="false"`), so
   uninstalling Geeb, replacing your phone, or losing the payment protection

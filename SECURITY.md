@@ -25,11 +25,15 @@ Please allow time for a response before disclosing publicly. Reports are reviewe
 
 Geeb v0.1.0 omits the `INTERNET` permission and networking libraries
 ([ADR-0001](docs/adr/0001-offline-only.md)). Builds with in-app updates
-request only `android.permission.INTERNET` to check public GitHub Releases
+request `android.permission.INTERNET` to check public GitHub Releases
 and download signed APKs over HTTPS without credentials, wallet data, or
-user, device, or installation identifiers, plus
-`android.permission.REQUEST_INSTALL_PACKAGES` for owner-confirmed updates
-through Android's package installer
+user, device, or installation identifiers; `android.permission.ACCESS_NETWORK_STATE`
+(along with WorkManager's `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, and
+`FOREGROUND_SERVICE` declarations) for roughly daily checks (on by default,
+cancellable) and opt-in unmetered Wi-Fi downloads (off by default);
+optional `android.permission.POST_NOTIFICATIONS` requested on the first
+visit to **Updates**; and `android.permission.REQUEST_INSTALL_PACKAGES`
+for owner-confirmed updates through Android's package installer
 ([ADR-0003](docs/adr/0003-update-only-network-access.md)).
 
 All wallet features must work offline. Keep analytics, backends, WebViews,

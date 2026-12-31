@@ -23,11 +23,14 @@ device transfer disabled with `android:allowBackup="false"` and data extraction 
 
 Builds without an updater omit internet and network-state permissions
 ([ADR-0001](docs/adr/0001-offline-only.md)). Builds with in-app updates
-request only `android.permission.INTERNET` and
-`android.permission.REQUEST_INSTALL_PACKAGES`, limiting network use to public
-HTTPS GitHub Releases checks and verified APK downloads without credentials,
-wallet data, or identifiers
-([ADR-0003](docs/adr/0003-update-only-network-access.md)).
+request `INTERNET` and `REQUEST_INSTALL_PACKAGES`, plus optional
+`POST_NOTIFICATIONS` (requested on the first visit to **Updates**) and
+`ACCESS_NETWORK_STATE` (along with WorkManager's `WAKE_LOCK`,
+`RECEIVE_BOOT_COMPLETED`, and `FOREGROUND_SERVICE` declarations) for
+roughly daily checks (default on) and opt-in unmetered Wi-Fi downloads
+(default off). Network use remains limited to public HTTPS GitHub Releases
+checks and verified APK downloads without credentials, wallet data, or
+identifiers ([ADR-0003](docs/adr/0003-update-only-network-access.md)).
 
 The optional **Support link** opens the device browser from an explicit user action; it does not give Geeb network access. Supporting Geeb unlocks no features.
 
