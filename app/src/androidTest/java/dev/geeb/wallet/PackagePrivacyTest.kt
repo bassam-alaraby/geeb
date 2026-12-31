@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -74,7 +75,7 @@ class PackagePrivacyTest {
         assertNotNull(appInfo)
         val allowBackup = (appInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
         assertFalse("Geeb must disable Android backup", allowBackup)
-        val label = appInfo.loadLabel(packageManager).toString()
-        assertTrue("Package must have a Geeb launcher label, got '$label'", label.startsWith("Geeb"))
+        assertEquals("dev.geeb.wallet.debug", context.packageName)
+        assertEquals("Geeb Debug", appInfo.loadLabel(packageManager).toString())
     }
 }
