@@ -35,9 +35,28 @@ Post-`d11152c` fixes addressed:
 | Release & verifier script tests | `python3 -m unittest scripts/test_release_metadata.py scripts/test_publish_release.py scripts/test_verify_apk.py` | PASS — 15 tests, 0 failures |
 | Landing page check | `python3 scripts/check-site.py` | PASS — local files, anchors, outbound links, and local-only assets verified |
 
+## Final integration verification at `d4d242b`
+
+On 2026-12-31 the coordinator repeated the host checks on the merged
+`integration/geeb-v1.0.0` tree. All 127 unit tests and 15 script tests passed.
+Debug assembly, Android test compilation, the site check and lint passed
+with 19 lint warnings and 2 hints. No instrumentation tests ran.
+
+The delivered Debug APK passed signature and privacy checks. Its launcher
+label is **Geeb Debug**, its package is `dev.geeb.wallet.debug`, and its
+SHA-256 is `b3960c78342761aea5f20ee22075b4c4d0fa8cc329cdb2a97e1f2aa43e724052`.
+This build rejects production APKs because their application ID differs.
+
+The optimized build from `assembleRelease` was signed locally with a fresh
+disposable test key. APK signature verification, the privacy verifier and
+metadata generation and verification with `--require-signature` passed for
+`dev.geeb.wallet` version 1.0.0 (code 2, 2,359,609 bytes). The temporary key,
+signed test APK, metadata and unsigned release APK were removed. This check
+does not establish signing continuity with v0.1.0.
+
 ## Earlier candidate release/signing evidence (scoped to `d11152c` only)
 
-The optimized `assembleRelease` and test-only signing checks below were executed on the **earlier `d11152c` candidate** (prior to the review fixes on `t3/geeb-fix-standards-and-spec-review`) and were **not** re-run on the post-fix commit:
+The optimized `assembleRelease` and test-only signing checks below were executed on the **earlier `d11152c` candidate** (prior to the review fixes on `t3/geeb-fix-standards-and-spec-review`) and are recorded separately from the final integration run above.
 
 | Check | Command / scope | Result (`d11152c` only) |
 | --- | --- | --- |
@@ -54,8 +73,7 @@ disposable RSA-2048 PKCS12 keystore was created outside the repository
 (`CN=Geeb Host Verification Test-Only`) to exercise `assembleRelease`,
 `apksigner`, and `generate-release-metadata.py --require-signature`. Immediately
 after that run, the temporary keystore, test-signed APK, metadata JSON, and
-`app/build/outputs/apk/release/` directory were deleted. No release APK was
-built, retained, or distributed during the post-fix run.
+`app/build/outputs/apk/release/` directory were deleted. No release APK was distributed.
 
 ## Pending official signing and hardware acceptance (not executed)
 
