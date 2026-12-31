@@ -13,6 +13,28 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    const announcement = document.querySelector(".announcement");
+    const dismissalKey = "geeb-dismissed-v1.0.0";
+    // Two weeks after publication, independent of the visitor’s first visit.
+    const expires = Date.parse("2027-01-14T17:16:28Z");
+    if (Date.now() < expires) {
+      announcement.hidden = false;
+      try {
+        announcement.hidden = localStorage.getItem(dismissalKey) === "1";
+      } catch {
+        // Dismissal still works for this visit.
+      }
+      announcement.querySelector("button").addEventListener("click", () => {
+        announcement.hidden = true;
+        document.querySelector(".brand").focus({ preventScroll: true });
+        try {
+          localStorage.setItem(dismissalKey, "1");
+        } catch {
+          // Storage is optional.
+        }
+      });
+    }
+
     const toggle = document.getElementById("theme-toggle");
 
     function isDark() {

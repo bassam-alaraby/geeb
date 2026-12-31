@@ -32,6 +32,16 @@
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
+  <aside class="announcement" aria-label="Geeb release" hidden>
+    <div class="wrap">
+      <p><strong>Geeb 1.0 is here!</strong> On v0.1.0? Update without uninstalling to keep your cards.
+        <a href="https://github.com/bassam-alaraby/geeb/releases/tag/v1.0.0">What’s new ↗</a>
+      </p>
+      <button type="button" aria-label="Dismiss announcement">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+  </aside>
   <header class="site-header wrap">
     <a class="brand" href="#top">
       <img src="assets/geeb-icon.png" width="36" height="36" alt="">
@@ -58,9 +68,9 @@
   <main class="wrap" id="main" tabindex="-1">
     <section class="hero" id="top" aria-labelledby="hero-title">
       <div>
-        <p class="platform">Free and open source for Android</p>
+        <p class="platform">Free and open source · Android 8.0+</p>
         <h1 id="hero-title">Look up your card details offline</h1>
-        <p class="summary">Keep your cards on your phone. At checkout, unlock a card to see its payment details.</p>
+        <p class="summary">Keep your cards on your phone. Unlock a card to see its payment details at checkout.</p>
         <div class="actions">
           <a class="button primary" id="download-apk" href="https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk">
             <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
@@ -68,8 +78,7 @@
           </a>
           <a class="button" href="https://github.com/bassam-alaraby/geeb">GitHub <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         </div>
-        <p class="install-note">Not working? Get it directly from <a href="https://github.com/bassam-alaraby/geeb/releases/latest">GitHub Releases</a>.</p>
-        <p class="install-note">Signed APK for Android 8.0 and up. Updating from v0.1.0? Install v1.0.0 over the existing app once — uninstalling erases your wallet.</p>
+        <p class="install-note">Signed APK · <span>Not working? <a href="https://github.com/bassam-alaraby/geeb/releases/latest">Try GitHub Releases</a></span></p>
       </div>
       <div class="stack" role="img" aria-label="Geeb preview with Travel Card, Online Prepaid and Everyday Debit stacked together">
         <div class="card travel"><div>Travel Card <span>Visa</span></div></div>
@@ -86,16 +95,28 @@
       <h2 id="features-title">Built for quick lookups</h2>
       <div class="features">
         <article>
-          <h3>Unlock the card back</h3>
-          <p>Geeb encrypts payment details on your phone. Reveal them with strong biometrics or your phone’s PIN, pattern or password.</p>
+          <h3>Secure by design</h3>
+          <p>Your phone encrypts your card details. Unlock them with biometrics, a PIN, pattern or password.</p>
         </article>
         <article>
-          <h3>Find the right card</h3>
-          <p>Filter your stack with reusable tags like Travel or Debit. Drag the cards you use most to the front.</p>
+          <h3>Find cards faster</h3>
+          <p>Filter by tags like Travel or Debit. Drag your most-used cards to the front.</p>
         </article>
         <article>
           <h3>Choose what’s visible</h3>
-          <p>Use Card Visibility to choose which details appear on the front. Pick a light or dark theme, or follow your phone’s settings.</p>
+          <p>Preview the front of your cards and confirm all your changes with one unlock.</p>
+        </article>
+        <article>
+          <h3>Works offline</h3>
+          <p>Look up your cards without a connection. No account, tracking or cloud sync.</p>
+        </article>
+        <article>
+          <h3>In-app updates</h3>
+          <p>Check for updates in Settings or let Geeb check daily. You can also turn on Wi-Fi downloads.</p>
+        </article>
+        <article>
+          <h3>Make it yours</h3>
+          <p>Pick a color for each card. Choose a light or dark theme, or follow your phone’s settings.</p>
         </article>
       </div>
     </section>
@@ -133,7 +154,15 @@
     <div class="section details">
       <section id="privacy" aria-labelledby="privacy-title">
         <h2 id="privacy-title">Your data stays on your phone</h2>
-        <p>Your wallet works offline with no backend, analytics, cloud sync, backups, or device transfer. Builds with in-app updates request internet and network-state access solely to check public GitHub Releases over HTTPS (roughly daily by default, adjustable in Settings) and download verified APKs (Wi-Fi auto-download is optional and off by default, stopping on Wi-Fi loss) with no wallet data or user, device, or installation identifiers. Optional notifications are requested only on your first visit to Updates, and installation always requires your confirmation through Android. Updating from v0.1.0 requires a one-time manual install over the existing app. Uninstalling Geeb or switching phones erases your wallet.</p>
+        <p>Geeb only uses the internet for updates. Your cards stay on this phone, with no analytics, cloud backups or device transfer.</p>
+        <p>Uninstalling Geeb permanently deletes your cards.</p>
+        <details>
+          <summary>Privacy and update details</summary>
+          <p>Geeb uses internet and network access to check GitHub Releases over HTTPS and download verified APKs. It sends no wallet data or user, device or installation identifiers.</p>
+          <p>Automatic checks run about once a day. Turn them off in Settings to stop background checks and downloads. Wi-Fi downloads are off by default and stop if Wi-Fi disconnects.</p>
+          <p>Geeb asks about notifications on your first visit to Updates. Android always asks before installing an update.</p>
+          <p>Still on v0.1.0? Install the latest APK over your existing app once to get in-app updates.</p>
+        </details>
       </section>
       <section aria-labelledby="support-title">
         <h2 id="support-title">Support Geeb</h2>

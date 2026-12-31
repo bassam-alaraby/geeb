@@ -73,6 +73,30 @@ a { color: var(--primary); }
   font-size: 0.875rem;
 }
 
+.announcement { background: color-mix(in srgb, var(--primary) 10%, var(--canvas)); font-size: 0.875rem; }
+.announcement .wrap { display: flex; align-items: center; gap: 8px; }
+.announcement p { flex: 1; text-align: center; padding-block: 8px; text-wrap: pretty; }
+.announcement a { white-space: nowrap; margin-inline-start: 4px; font-weight: 600; }
+.announcement a:hover, summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.announcement button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: var(--bar-height, 44px);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.announcement .icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  border-radius: 5px;
+}
+.announcement button:hover .icon { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+
 .site-header { border-bottom: 1px solid var(--line); }
 .site-footer { border-top: 1px solid var(--line); flex-wrap: wrap; gap: 8px 24px; padding-block: 20px; }
 .site-footer nav { flex-wrap: wrap; gap: 0 20px; }
@@ -115,7 +139,17 @@ nav a:hover, .support:hover { text-decoration: underline; text-underline-offset:
 .hero {
   grid-template-columns: 1fr 1fr;
   align-items: center;
-  padding-block: 96px;
+}
+
+@media (width > 46rem) {
+  /* Reserve the header and only count the release bar while it’s visible. */
+  body { --header-height: 80px; --bar-height: 44px; }
+  .site-header { min-height: var(--header-height); }
+  .announcement:not([hidden]) ~ main { --visible-bar: var(--bar-height); }
+  .hero {
+    min-height: calc(100svh - var(--header-height) - var(--visible-bar, 0px));
+    padding-block: 24px;
+  }
 }
 
 .platform { color: var(--primary); font-weight: 500; }
@@ -133,7 +167,7 @@ h1 {
 .primary { background: var(--primary); color: var(--on-primary); border-color: transparent; }
 .primary:hover { background: color-mix(in srgb, var(--primary) 88%, var(--ink)); color: var(--on-primary); }
 .install-note { margin-top: 12px; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-.install-note + .install-note { margin-top: 4px; }
+.install-note span { display: inline-block; }
 .install-note a { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Geeb's demo card colors and 80dp peek, scaled with the card width. */
@@ -229,10 +263,11 @@ figcaption { text-align: center; margin-top: 12px; }
 .details { grid-template-columns: 1.5fr 1fr; }
 .details h2 { font-size: 1.625rem; }
 .details p { max-width: 56ch; }
+summary { width: fit-content; padding-block: 12px; color: var(--primary); font-weight: 500; cursor: pointer; }
+.details summary + p { margin-top: 0; }
 .support { width: fit-content; font-weight: 500; }
 
 @media (max-width: 56rem) {
-  .hero { padding-block: 64px; }
   .features, .details { gap: 24px; }
   .wallet { padding: 20px; }
 }
@@ -242,6 +277,8 @@ figcaption { text-align: center; margin-top: 12px; }
 @media (max-width: 46rem) {
   .wrap { width: calc(100% - 40px); }
   .site-header { position: relative; flex-wrap: wrap; min-height: 68px; gap: 4px; }
+  .announcement p { text-align: left; }
+  .announcement:not([hidden]) ~ main .hero { padding-top: 20px; }
   .brand { margin-inline-end: auto; }
   .menu-toggle:not([hidden]) {
     width: 44px;
@@ -278,7 +315,8 @@ figcaption { text-align: center; margin-top: 12px; }
   nav { gap: 16px; }
   .site-footer nav { gap: 0 16px; }
   .hero, .features, .previews, .details { grid-template-columns: minmax(0, 1fr); }
-  .hero, .section { padding-block: 48px; }
+  .hero { padding-block: 32px; }
+  .section { padding-block: 48px; }
   h1 { font-size: clamp(2.25rem, 10vw, 2.75rem); margin-block: 12px 16px; }
   .summary { font-size: 1rem; }
   .actions { margin-top: 24px; gap: 8px; }
