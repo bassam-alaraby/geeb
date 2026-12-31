@@ -28,13 +28,24 @@ import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
 import dev.geeb.wallet.ui.wallet.settingsUpdateStatusText
+import dev.geeb.wallet.update.ApkArchiveInfo
+import dev.geeb.wallet.update.ApkDownloadResult
+import dev.geeb.wallet.update.ApkDownloader
+import dev.geeb.wallet.update.ApkInstaller
+import dev.geeb.wallet.update.ApkVerifier
 import dev.geeb.wallet.update.AppVersion
 import dev.geeb.wallet.update.GitHubReleaseSource
 import dev.geeb.wallet.update.HttpGetResponse
 import dev.geeb.wallet.update.HttpTransport
+import dev.geeb.wallet.update.InstallLaunchResult
+import dev.geeb.wallet.update.InstalledAppIdentity
+import dev.geeb.wallet.update.ReleaseInfo
 import dev.geeb.wallet.update.ReleaseMetadataParser
 import dev.geeb.wallet.update.UpdateController
-import dev.geeb.wallet.update.UpdateUiState
+import dev.geeb.wallet.update.UpdateFailureReason
+import dev.geeb.wallet.update.UpdateStorage
+import dev.geeb.wallet.update.hasAvailableUpdate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +54,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
+import kotlin.io.path.createTempDirectory
 
 @RunWith(AndroidJUnit4::class)
 class WalletUpdatesTest {
@@ -170,7 +184,7 @@ class WalletUpdatesTest {
                         onDeleteTag = { false },
                         installedVersion = controller.installedVersion.versionName,
                         updateStatus = settingsUpdateStatusText(controller.state),
-                        hasUpdateIndicator = controller.state is UpdateUiState.UpdateAvailable,
+                        hasUpdateIndicator = controller.state.hasAvailableUpdate,
                         onOpenUpdates = { isUpdatesOpen = true },
                     )
                     if (isUpdatesOpen) {
@@ -283,6 +297,167 @@ class WalletUpdatesTest {
             assertNull("Must not send Authorization", headers["Authorization"])
             assertNull("Must not send Cookie", headers["Cookie"])
             assertEquals("Geeb-Updater", headers["User-Agent"])
+        }
+    }
+
+    @Test
+    fun downloadsVerifiesRejectsInvalidAndInstallsOnlyAfterOwnerAction() {
+        val tempRoot = createTempDirectory("geeb-update-ui-test").toFile()
+        try {
+            val payload = "verified-geeb-release-apk".toByteArray()
+            val expectedDigest = MessageDigest.getInstance("SHA-256")
+                .digest(payload)
+                .joinToString("") { "%02x".format(it) }
+            val installedCert = "aa".repeat(32)
+            val wrongCert = "bb".repeat(32)
+            val installedIdentity = InstalledAppIdentity(
+                packageName = "dev.geeb.wallet",
+                versionCode = 2L,
+                versionName = "1.0.0",
+                signingCertSha256s = setOf(installedCert),
+            )
+            val apkUrl = "https://github.com/bassam-alaraby/geeb/releases/download/v1.1.0/geeb.apk"
+            val metaUrl = "https://github.com/bassam-alaraby/geeb/releases/download/v1.1.0/geeb-update.json"
+            val releasesJson = """[{
+                "tag_name":"v1.1.0",
+                "draft":false,
+                "prerelease":false,
+                "assets":[
+                    {"name":"geeb.apk","size":${payload.size},"browser_download_url":"$apkUrl"},
+                    {"name":"geeb-update.json","size":300,"browser_download_url":"$metaUrl"}
+                ]
+            }]"""
+            val metadataJson = """{
+                "schemaVersion":1,
+                "packageName":"dev.geeb.wallet",
+                "versionCode":3,
+                "versionName":"1.1.0",
+                "downloadUrl":"$apkUrl",
+                "sizeBytes":${payload.size},
+                "sha256":"$expectedDigest"
+            }"""
+            val transport = HttpTransport { url, _, _ ->
+                if (url == ReleaseMetadataParser.RELEASES_API_URL) {
+                    HttpGetResponse(200, emptyMap(), releasesJson)
+                } else {
+                    HttpGetResponse(200, emptyMap(), metadataJson)
+                }
+            }
+
+            var downloadMode = 0 // 0=interrupted, 1=signer mismatch, 2=valid gated
+            val progressGate = CompletableDeferred<Unit>()
+            var archiveCert = wrongCert
+            var canInstall = false
+            var settingsOpens = 0
+            val launchedFiles = mutableListOf<File>()
+            val storage = UpdateStorage(tempRoot)
+
+            val controller = UpdateController(
+                installedVersion = installed,
+                releaseSource = GitHubReleaseSource(transport),
+                storage = storage,
+                apkDownloader = object : ApkDownloader {
+                    override suspend fun download(
+                        release: ReleaseInfo,
+                        destination: File,
+                        onProgress: (Long, Long) -> Unit,
+                    ): ApkDownloadResult = when (downloadMode) {
+                        0 -> ApkDownloadResult.Failure(UpdateFailureReason.DOWNLOAD_INTERRUPTED)
+                        1 -> {
+                            destination.writeBytes(payload)
+                            ApkDownloadResult.Success(destination)
+                        }
+                        else -> {
+                            onProgress(payload.size / 2L, payload.size.toLong())
+                            progressGate.await()
+                            destination.writeBytes(payload)
+                            onProgress(payload.size.toLong(), payload.size.toLong())
+                            ApkDownloadResult.Success(destination)
+                        }
+                    }
+                },
+                apkVerifier = ApkVerifier(installedIdentity) {
+                    ApkArchiveInfo("dev.geeb.wallet", 3L, setOf(archiveCert))
+                },
+                apkInstaller = object : ApkInstaller {
+                    override fun canRequestPackageInstalls(): Boolean = canInstall
+                    override fun openInstallPermissionSettings(): Boolean {
+                        settingsOpens++
+                        return true
+                    }
+                    override fun launchInstaller(stagedApk: File): InstallLaunchResult {
+                        launchedFiles += stagedApk
+                        return InstallLaunchResult.LAUNCHED
+                    }
+                },
+            )
+
+            composeRule.setContent {
+                val scope = rememberCoroutineScope()
+                GeebTheme {
+                    UpdatesScreen(
+                        installedVersion = controller.installedVersion,
+                        updateState = controller.state,
+                        onCheckForUpdates = { scope.launch { controller.checkForUpdates() } },
+                        onDownloadUpdate = { scope.launch { controller.downloadUpdate() } },
+                        onInstallUpdate = { controller.installUpdate() },
+                        onAllowInstallSource = { controller.openInstallPermissionSettings() },
+                        onClose = {},
+                    )
+                }
+            }
+
+            composeRule.onNodeWithTag("updates_check_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("updates_download_button").assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Download was interrupted. Try again.").assertIsDisplayed()
+            composeRule.onNodeWithTag("updates_retry_download_button").assertIsDisplayed()
+            assertTrue(launchedFiles.isEmpty())
+
+            // Signer mismatch is rejected and never reaches installer.
+            downloadMode = 1
+            composeRule.onNodeWithTag("updates_retry_download_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Downloaded file signature does not match this app and was removed.").assertIsDisplayed()
+            assertTrue(storage.partialDir.listFiles().orEmpty().isEmpty())
+            assertTrue(storage.stagedDir.listFiles().orEmpty().isEmpty())
+            assertTrue(launchedFiles.isEmpty())
+
+            // Valid download shows progress and waits for owner action to install.
+            downloadMode = 2
+            archiveCert = installedCert
+            composeRule.onNodeWithTag("updates_retry_download_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("updates_download_progress").assertIsDisplayed()
+            progressGate.complete(Unit)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Ready to install").assertIsDisplayed()
+            composeRule.onNodeWithTag("updates_install_button").assertIsDisplayed()
+            assertTrue(launchedFiles.isEmpty())
+
+            // Permission missing guides owner to settings.
+            composeRule.onNodeWithTag("updates_install_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("updates_permission_button").assertIsDisplayed().performClick()
+            assertEquals(1, settingsOpens)
+            assertTrue(launchedFiles.isEmpty())
+
+            // Grant permission, return, tap Install update, cancel, and verify retry stays ready.
+            canInstall = true
+            composeRule.runOnIdle { controller.onPermissionSettingsReturned() }
+            composeRule.waitForIdle()
+            assertTrue(launchedFiles.isEmpty())
+            composeRule.onNodeWithTag("updates_install_button").performClick()
+            assertEquals(1, launchedFiles.size)
+            assertEquals(storage.stagedDir, launchedFiles.first().parentFile)
+
+            composeRule.runOnIdle { controller.onInstallerReturned(cancelled = true) }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Installation was cancelled. You can install when ready.").assertIsDisplayed()
+            composeRule.onNodeWithTag("updates_install_button").assertIsDisplayed()
+        } finally {
+            tempRoot.deleteRecursively()
         }
     }
 }

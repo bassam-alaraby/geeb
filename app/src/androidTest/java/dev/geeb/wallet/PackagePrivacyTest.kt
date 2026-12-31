@@ -39,6 +39,10 @@ class PackagePrivacyTest {
             "Geeb updater requires INTERNET permission (ADR-0003)",
             "android.permission.INTERNET" in requestedPermissions,
         )
+        assertTrue(
+            "Geeb updater requires REQUEST_INSTALL_PACKAGES for owner-confirmed installation",
+            "android.permission.REQUEST_INSTALL_PACKAGES" in requestedPermissions,
+        )
         assertFalse(
             "Geeb must not request ACCESS_NETWORK_STATE permission for manual checks",
             "android.permission.ACCESS_NETWORK_STATE" in requestedPermissions,
@@ -50,6 +54,7 @@ class PackagePrivacyTest {
         val dynamicReceiverPermission = "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         val unexpectedPermissions = requestedPermissions - setOf(
             "android.permission.INTERNET",
+            "android.permission.REQUEST_INSTALL_PACKAGES",
             "android.permission.USE_BIOMETRIC",
             "android.permission.USE_FINGERPRINT",
             dynamicReceiverPermission,
@@ -58,6 +63,14 @@ class PackagePrivacyTest {
             "Unexpected permissions outside ADR-0002/ADR-0003 allowlist: $unexpectedPermissions",
             unexpectedPermissions.isEmpty(),
         )
+
+        val fileProviders = packageInfo.providers
+            ?.filter { it.name == "androidx.core.content.FileProvider" }
+            .orEmpty()
+        assertEquals("Expected one private FileProvider for staged APKs", 1, fileProviders.size)
+        val fileProvider = fileProviders.single()
+        assertFalse("FileProvider must not be exported", fileProvider.exported)
+        assertEquals("${context.packageName}.fileprovider", fileProvider.authority)
 
         val forbiddenComponentTokens = listOf("firebase", "gms", "analytics", "crashlytics", "sentry")
         val components = packageInfo.services?.map { it.name }.orEmpty() +

@@ -74,27 +74,77 @@ class HttpsUrlConnectionTransport(
     }
 }
 
+internal object GitHubHttpsPolicy {
+    const val USER_AGENT = "Geeb-Updater"
+    const val MAX_REDIRECTS = 5
+
+    val API_HOSTS = setOf("api.github.com")
+    val ASSET_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    )
+
+    fun isAllowedHttpsUrl(rawUrl: String, allowedHosts: Set<String>): Boolean {
+        val uri = try {
+            URI(rawUrl)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+        val host = uri.host?.lowercase(Locale.US) ?: return false
+        return scheme == "https" && uri.userInfo == null && host in allowedHosts
+    }
+
+    fun resolveRedirect(currentUrl: String, headers: Map<String, String>): String? {
+        val location = headers.entries
+            .firstOrNull { it.key.equals("location", ignoreCase = true) }
+            ?.value
+            ?.trim()
+            ?: return null
+        return try {
+            URI(currentUrl).resolve(location).toString()
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    fun mapHttpError(statusCode: Int, headers: Map<String, String>): UpdateFailureReason = when (statusCode) {
+        429 -> UpdateFailureReason.RATE_LIMITED
+        403 -> {
+            val remaining = headers.entries
+                .firstOrNull { it.key.equals("x-ratelimit-remaining", ignoreCase = true) }
+                ?.value
+                ?.trim()
+            if (remaining == "0") {
+                UpdateFailureReason.RATE_LIMITED
+            } else {
+                UpdateFailureReason.INCOMPLETE
+            }
+        }
+        404 -> UpdateFailureReason.INCOMPLETE
+        else -> UpdateFailureReason.INCOMPLETE
+    }
+}
+
 /**
  * Fetches stable Geeb release metadata from public GitHub Releases endpoints over HTTPS.
  * Sends no credentials, cookies, wallet data, or user/device/installation identifiers (ADR-0003).
  */
 class GitHubReleaseSource(
+    private val expectedPackageName: String = ReleaseMetadataParser.PACKAGE_NAME,
     private val transport: HttpTransport = HttpsUrlConnectionTransport(),
 ) : ReleaseSource {
 
+    constructor(transport: HttpTransport) : this(
+        expectedPackageName = ReleaseMetadataParser.PACKAGE_NAME,
+        transport = transport,
+    )
+
     companion object {
-        private const val USER_AGENT = "Geeb-Updater"
-        private const val MAX_REDIRECTS = 5
         private const val MAX_RELEASES_JSON_BYTES = 512 * 1024
         private const val MAX_METADATA_JSON_BYTES = 64 * 1024
-
-        private val API_HOSTS = setOf("api.github.com")
-        private val ASSET_HOSTS = setOf(
-            "github.com",
-            "objects.githubusercontent.com",
-            "release-assets.githubusercontent.com",
-            "github-releases.githubusercontent.com",
-        )
     }
 
     override suspend fun fetchLatestStableRelease(): ReleaseSourceResult = withContext(Dispatchers.IO) {
@@ -102,7 +152,7 @@ class GitHubReleaseSource(
             val res = fetchWithSafeRedirects(
                 initialUrl = ReleaseMetadataParser.RELEASES_API_URL,
                 accept = "application/vnd.github+json",
-                allowedHosts = API_HOSTS,
+                allowedHosts = GitHubHttpsPolicy.API_HOSTS,
                 maxBytes = MAX_RELEASES_JSON_BYTES,
             )
         ) {
@@ -122,7 +172,7 @@ class GitHubReleaseSource(
             val res = fetchWithSafeRedirects(
                 initialUrl = candidate.metadataUrl,
                 accept = "application/json",
-                allowedHosts = ASSET_HOSTS,
+                allowedHosts = GitHubHttpsPolicy.ASSET_HOSTS,
                 maxBytes = MAX_METADATA_JSON_BYTES,
             )
         ) {
@@ -133,6 +183,7 @@ class GitHubReleaseSource(
         ReleaseMetadataParser.parseReleaseMetadata(
             metadataJson = metadataResponse,
             expectedTag = candidate.tagName,
+            expectedPackageName = expectedPackageName,
             expectedApkUrl = candidate.apkUrl,
             expectedApkSizeBytes = candidate.apkSizeBytes,
         )
@@ -152,10 +203,10 @@ class GitHubReleaseSource(
         var currentUrl = initialUrl
         val headers = mapOf(
             "Accept" to accept,
-            "User-Agent" to USER_AGENT,
+            "User-Agent" to GitHubHttpsPolicy.USER_AGENT,
         )
-        repeat(MAX_REDIRECTS + 1) {
-            if (!isAllowedHttpsUrl(currentUrl, allowedHosts)) {
+        repeat(GitHubHttpsPolicy.MAX_REDIRECTS + 1) {
+            if (!GitHubHttpsPolicy.isAllowedHttpsUrl(currentUrl, allowedHosts)) {
                 return FetchResult.Error(UpdateFailureReason.MALFORMED)
             }
             val response = try {
@@ -167,45 +218,12 @@ class GitHubReleaseSource(
             when (response.statusCode) {
                 in 200..299 -> return FetchResult.Ok(response.body)
                 301, 302, 303, 307, 308 -> {
-                    val location = response.headers.entries
-                        .firstOrNull { it.key.equals("location", ignoreCase = true) }
-                        ?.value
-                        ?.trim()
+                    currentUrl = GitHubHttpsPolicy.resolveRedirect(currentUrl, response.headers)
                         ?: return FetchResult.Error(UpdateFailureReason.MALFORMED)
-                    val resolved = try {
-                        URI(currentUrl).resolve(location).toString()
-                    } catch (_: IllegalArgumentException) {
-                        return FetchResult.Error(UpdateFailureReason.MALFORMED)
-                    }
-                    currentUrl = resolved
                 }
-                429 -> return FetchResult.Error(UpdateFailureReason.RATE_LIMITED)
-                403 -> {
-                    val remaining = response.headers.entries
-                        .firstOrNull { it.key.equals("x-ratelimit-remaining", ignoreCase = true) }
-                        ?.value
-                        ?.trim()
-                    return if (remaining == "0") {
-                        FetchResult.Error(UpdateFailureReason.RATE_LIMITED)
-                    } else {
-                        FetchResult.Error(UpdateFailureReason.INCOMPLETE)
-                    }
-                }
-                404 -> return FetchResult.Error(UpdateFailureReason.INCOMPLETE)
-                else -> return FetchResult.Error(UpdateFailureReason.INCOMPLETE)
+                else -> return FetchResult.Error(GitHubHttpsPolicy.mapHttpError(response.statusCode, response.headers))
             }
         }
         return FetchResult.Error(UpdateFailureReason.MALFORMED)
-    }
-
-    private fun isAllowedHttpsUrl(rawUrl: String, allowedHosts: Set<String>): Boolean {
-        val uri = try {
-            URI(rawUrl)
-        } catch (_: IllegalArgumentException) {
-            return false
-        }
-        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
-        val host = uri.host?.lowercase(Locale.US) ?: return false
-        return scheme == "https" && uri.userInfo == null && host in allowedHosts
     }
 }

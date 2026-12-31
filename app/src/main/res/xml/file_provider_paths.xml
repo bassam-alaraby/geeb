@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Expose only verified complete update APKs to the Android package installer. -->
+    <files-path
+        name="updates"
+        path="updates/staged/" />
+</paths>

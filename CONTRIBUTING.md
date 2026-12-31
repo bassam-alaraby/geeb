@@ -22,9 +22,11 @@ cloud sync, WebViews and store SDKs out of all builds. Keep backups and
 device transfer disabled with `android:allowBackup="false"` and data extraction rules.
 
 Builds without an updater omit internet and network-state permissions
-([ADR-0001](docs/adr/0001-offline-only.md)). Builds with manual update checks
-request only `android.permission.INTERNET` and limit network use to public
-HTTPS GitHub Releases checks without credentials, wallet data, or identifiers
+([ADR-0001](docs/adr/0001-offline-only.md)). Builds with in-app updates
+request only `android.permission.INTERNET` and
+`android.permission.REQUEST_INSTALL_PACKAGES`, limiting network use to public
+HTTPS GitHub Releases checks and verified APK downloads without credentials,
+wallet data, or identifiers
 ([ADR-0003](docs/adr/0003-update-only-network-access.md)).
 
 The optional **Support link** opens the device browser from an explicit user action; it does not give Geeb network access. Supporting Geeb unlocks no features.

@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,9 +45,11 @@ import androidx.compose.ui.unit.dp
 import dev.geeb.wallet.R
 import dev.geeb.wallet.ui.components.WalletMark
 import dev.geeb.wallet.update.AppVersion
+import dev.geeb.wallet.update.ReleaseInfo
 import dev.geeb.wallet.update.UpdateFailureReason
 import dev.geeb.wallet.update.UpdateUiState
 import dev.geeb.wallet.update.formatDownloadSize
+import dev.geeb.wallet.update.hasAvailableUpdate
 
 /**
  * Short status label for the Settings Updates row matching [UpdateUiState].
@@ -58,6 +61,12 @@ fun settingsUpdateStatusText(updateState: UpdateUiState): String = when (updateS
     is UpdateUiState.UpToDate -> stringResource(R.string.updates_status_up_to_date)
     is UpdateUiState.UpdateAvailable -> stringResource(
         R.string.updates_row_available,
+        updateState.release.versionName,
+    )
+    is UpdateUiState.Downloading -> stringResource(R.string.updates_row_downloading)
+    is UpdateUiState.DownloadFailed -> stringResource(R.string.updates_row_download_failed)
+    is UpdateUiState.ReadyToInstall -> stringResource(
+        R.string.updates_row_ready,
         updateState.release.versionName,
     )
     is UpdateUiState.Failed -> stringResource(R.string.updates_row_failed)
@@ -100,7 +109,7 @@ fun SettingsUpdatesEntry(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (updateState is UpdateUiState.UpdateAvailable) {
+            if (updateState.hasAvailableUpdate) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
@@ -120,14 +129,17 @@ fun SettingsUpdatesEntry(
 }
 
 /**
- * Focused Updates discovery screen. Shows installed version, short status,
- * manual Check for updates / Retry action, newer release details and collapsed What's new.
+ * Focused Updates screen. Shows installed version, short status,
+ * manual check/download/install actions, progress, newer release details and collapsed What's new.
  */
 @Composable
 fun UpdatesScreen(
     installedVersion: AppVersion,
     updateState: UpdateUiState,
     onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
+    onAllowInstallSource: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -206,9 +218,15 @@ fun UpdatesScreen(
                     UpdateUiState.Checking -> R.string.updates_status_checking
                     is UpdateUiState.UpToDate -> R.string.updates_status_up_to_date
                     is UpdateUiState.UpdateAvailable -> R.string.updates_status_available
+                    is UpdateUiState.Downloading -> R.string.updates_status_downloading
+                    is UpdateUiState.DownloadFailed -> updateState.reason.messageRes()
+                    is UpdateUiState.ReadyToInstall -> updateState.installNotice?.messageRes()
+                        ?: R.string.updates_status_ready
                     is UpdateUiState.Failed -> updateState.reason.messageRes()
                 }
-                val isError = updateState is UpdateUiState.Failed
+                val isError = updateState is UpdateUiState.Failed ||
+                    updateState is UpdateUiState.DownloadFailed ||
+                    (updateState is UpdateUiState.ReadyToInstall && updateState.installNotice != null)
                 Surface(
                     color = if (isError) {
                         MaterialTheme.colorScheme.errorContainer
@@ -234,85 +252,12 @@ fun UpdatesScreen(
                     )
                 }
 
-                if (updateState is UpdateUiState.UpdateAvailable) {
-                    val release = updateState.release
-                    var isWhatsNewExpanded by remember(release.versionCode) { mutableStateOf(false) }
-                    val expandedLabel = stringResource(R.string.updates_whats_new_expanded)
-                    val collapsedLabel = stringResource(R.string.updates_whats_new_collapsed)
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("updates_available_card"),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.updates_new_version, release.versionName),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.testTag("updates_new_version"),
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.updates_download_size,
-                                    formatDownloadSize(release.sizeBytes),
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("updates_download_size"),
-                            )
-                            val summary = release.summary
-                            if (!summary.isNullOrBlank()) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(role = Role.Button) {
-                                            isWhatsNewExpanded = !isWhatsNewExpanded
-                                        }
-                                        .semantics {
-                                            stateDescription = if (isWhatsNewExpanded) {
-                                                expandedLabel
-                                            } else {
-                                                collapsedLabel
-                                            }
-                                        }
-                                        .padding(vertical = 4.dp)
-                                        .testTag("updates_whats_new_toggle"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.updates_whats_new_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        text = if (isWhatsNewExpanded) "−" else "+",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                if (isWhatsNewExpanded) {
-                                    Text(
-                                        text = summary,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.testTag("updates_whats_new_body"),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                val activeRelease = updateState.activeRelease()
+                if (activeRelease != null) {
+                    ReleaseDetailsCard(
+                        release = activeRelease,
+                        downloadingState = updateState as? UpdateUiState.Downloading,
+                    )
                 }
 
                 Spacer(Modifier.height(4.dp))
@@ -349,9 +294,94 @@ fun UpdatesScreen(
                             Text(text = stringResource(R.string.updates_action_retry))
                         }
                     }
+                    is UpdateUiState.UpdateAvailable -> {
+                        Button(
+                            onClick = onDownloadUpdate,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("updates_download_button"),
+                        ) {
+                            Text(text = stringResource(R.string.updates_action_download))
+                        }
+                        TextButton(
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier.testTag("updates_check_button"),
+                        ) {
+                            Text(text = stringResource(R.string.updates_action_check_again))
+                        }
+                    }
+                    is UpdateUiState.Downloading -> {
+                        Button(
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("updates_download_button"),
+                        ) {
+                            Text(text = stringResource(R.string.updates_action_downloading))
+                        }
+                    }
+                    is UpdateUiState.DownloadFailed -> {
+                        Button(
+                            onClick = onDownloadUpdate,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("updates_retry_download_button"),
+                        ) {
+                            Text(text = stringResource(R.string.updates_action_retry_download))
+                        }
+                        TextButton(
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier.testTag("updates_check_button"),
+                        ) {
+                            Text(text = stringResource(R.string.updates_action_check_again))
+                        }
+                    }
+                    is UpdateUiState.ReadyToInstall -> {
+                        if (updateState.installNotice == UpdateFailureReason.INSTALL_PERMISSION_DENIED) {
+                            Button(
+                                onClick = onAllowInstallSource,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("updates_permission_button"),
+                            ) {
+                                Text(text = stringResource(R.string.updates_action_allow_source))
+                            }
+                            TextButton(
+                                onClick = onInstallUpdate,
+                                modifier = Modifier.testTag("updates_install_button"),
+                            ) {
+                                Text(text = stringResource(R.string.updates_action_install))
+                            }
+                        } else {
+                            Button(
+                                onClick = onInstallUpdate,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("updates_install_button"),
+                            ) {
+                                Text(text = stringResource(R.string.updates_action_install))
+                            }
+                        }
+                    }
                     UpdateUiState.Idle,
                     is UpdateUiState.UpToDate,
-                    is UpdateUiState.UpdateAvailable,
                     -> {
                         Button(
                             onClick = onCheckForUpdates,
@@ -380,9 +410,151 @@ fun UpdatesScreen(
     }
 }
 
+@Composable
+private fun ReleaseDetailsCard(
+    release: ReleaseInfo,
+    downloadingState: UpdateUiState.Downloading?,
+) {
+    var isWhatsNewExpanded by remember(release.versionCode) { mutableStateOf(false) }
+    val expandedLabel = stringResource(R.string.updates_whats_new_expanded)
+    val collapsedLabel = stringResource(R.string.updates_whats_new_collapsed)
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("updates_available_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.updates_new_version, release.versionName),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("updates_new_version"),
+            )
+            Text(
+                text = stringResource(
+                    R.string.updates_download_size,
+                    formatDownloadSize(release.sizeBytes),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("updates_download_size"),
+            )
+            if (downloadingState != null) {
+                val total = downloadingState.totalBytes
+                val downloaded = downloadingState.bytesDownloaded
+                val fraction = if (total > 0L) {
+                    (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val percent = (fraction * 100f).toInt().coerceIn(0, 100)
+                if (total > 0L) {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("updates_download_progress"),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("updates_download_progress"),
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        R.string.updates_download_progress,
+                        formatDownloadSize(downloaded),
+                        formatDownloadSize(total),
+                        percent,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("updates_download_progress_text"),
+                )
+            }
+            val summary = release.summary
+            if (!summary.isNullOrBlank()) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) {
+                            isWhatsNewExpanded = !isWhatsNewExpanded
+                        }
+                        .semantics {
+                            stateDescription = if (isWhatsNewExpanded) {
+                                expandedLabel
+                            } else {
+                                collapsedLabel
+                            }
+                        }
+                        .padding(vertical = 4.dp)
+                        .testTag("updates_whats_new_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.updates_whats_new_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = if (isWhatsNewExpanded) "−" else "+",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (isWhatsNewExpanded) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("updates_whats_new_body"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun UpdateUiState.activeRelease(): ReleaseInfo? = when (this) {
+    is UpdateUiState.UpdateAvailable -> release
+    is UpdateUiState.Downloading -> release
+    is UpdateUiState.DownloadFailed -> release
+    is UpdateUiState.ReadyToInstall -> release
+    UpdateUiState.Idle,
+    UpdateUiState.Checking,
+    is UpdateUiState.UpToDate,
+    is UpdateUiState.Failed,
+    -> null
+}
+
 private fun UpdateFailureReason.messageRes(): Int = when (this) {
     UpdateFailureReason.OFFLINE -> R.string.updates_error_offline
     UpdateFailureReason.RATE_LIMITED -> R.string.updates_error_rate_limited
     UpdateFailureReason.MALFORMED -> R.string.updates_error_malformed
     UpdateFailureReason.INCOMPLETE -> R.string.updates_error_incomplete
+    UpdateFailureReason.DOWNLOAD_INTERRUPTED -> R.string.updates_error_download_interrupted
+    UpdateFailureReason.INSUFFICIENT_STORAGE -> R.string.updates_error_insufficient_storage
+    UpdateFailureReason.VERIFICATION_SIZE_MISMATCH -> R.string.updates_error_size_mismatch
+    UpdateFailureReason.VERIFICATION_DIGEST_MISMATCH -> R.string.updates_error_digest_mismatch
+    UpdateFailureReason.VERIFICATION_INVALID_APK -> R.string.updates_error_invalid_apk
+    UpdateFailureReason.VERIFICATION_PACKAGE_MISMATCH -> R.string.updates_error_package_mismatch
+    UpdateFailureReason.VERIFICATION_VERSION_MISMATCH -> R.string.updates_error_version_mismatch
+    UpdateFailureReason.VERIFICATION_SIGNER_MISMATCH -> R.string.updates_error_signer_mismatch
+    UpdateFailureReason.INSTALL_PERMISSION_DENIED -> R.string.updates_error_install_permission
+    UpdateFailureReason.INSTALL_CANCELLED -> R.string.updates_error_install_cancelled
+    UpdateFailureReason.INSTALL_FAILED -> R.string.updates_error_install_failed
 }

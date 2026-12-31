@@ -26,7 +26,6 @@ for FORBIDDEN in \
   "android.permission.ACCESS_NETWORK_STATE" \
   "android.permission.ACCESS_WIFI_STATE" \
   "android.permission.POST_NOTIFICATIONS" \
-  "android.permission.REQUEST_INSTALL_PACKAGES" \
   "com.google.android.gms" \
   "com.google.android.finsky"; do
   if echo "$PERMISSIONS" | grep -q "$FORBIDDEN"; then
@@ -36,7 +35,7 @@ for FORBIDDEN in \
 done
 
 PACKAGE_NAME="$(echo "$PERMISSIONS" | sed -n 's/^package: //p' | head -n 1)"
-UNEXPECTED_PERMISSIONS="$(echo "$PERMISSIONS" | grep -E "^uses-permission:" | grep -vxF "uses-permission: name='android.permission.INTERNET'" | grep -vxF "uses-permission: name='android.permission.USE_BIOMETRIC'" | grep -vxF "uses-permission: name='android.permission.USE_FINGERPRINT'" | grep -vxF "uses-permission: name='${PACKAGE_NAME}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'" || true)"
+UNEXPECTED_PERMISSIONS="$(echo "$PERMISSIONS" | grep -E "^uses-permission:" | grep -vxF "uses-permission: name='android.permission.INTERNET'" | grep -vxF "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" | grep -vxF "uses-permission: name='android.permission.USE_BIOMETRIC'" | grep -vxF "uses-permission: name='android.permission.USE_FINGERPRINT'" | grep -vxF "uses-permission: name='${PACKAGE_NAME}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'" || true)"
 if [[ -n "$UNEXPECTED_PERMISSIONS" ]]; then
   echo "FAIL: Unexpected permission(s) outside ADR-0002/ADR-0003 allowlist:" >&2
   echo "$UNEXPECTED_PERMISSIONS" >&2
@@ -107,4 +106,4 @@ PY
 echo "--- APK badging summary ---"
 "$AAPT2" dump badging "$APK_PATH" | grep -E '^(package:|application-label:|application-icon-|launchable-activity:|sdkVersion:|targetSdkVersion:)'
 
-echo "PASS: Package restricts permissions to ADR-0003 manual update checks, backup is disabled, and no analytics/networking SDKs were found."
+echo "PASS: Package restricts permissions to ADR-0003 update checks, verified downloads and owner-confirmed installation, backup is disabled, and no analytics/networking SDKs were found."

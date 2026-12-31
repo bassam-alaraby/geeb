@@ -30,12 +30,14 @@ card back — all locally, with no account and no network.
 
 The wallet works offline. The published v0.1.0 APK follows
 [ADR-0001](docs/adr/0001-offline-only.md) and
-[ADR-0002](docs/adr/0002-device-bound-access.md). Builds with in-app update
-checks follow [ADR-0003](docs/adr/0003-update-only-network-access.md):
+[ADR-0002](docs/adr/0002-device-bound-access.md). Builds with in-app updates
+follow [ADR-0003](docs/adr/0003-update-only-network-access.md):
 
-- The `INTERNET` permission is used only for explicit HTTPS checks against
-  public GitHub Releases (`api.github.com` and `github.com` release assets),
-  with no credentials, wallet data, or user/device/installation identifiers.
+- The `INTERNET` permission is used only for HTTPS checks and APK downloads
+  from public GitHub Releases (`api.github.com` and `github.com` release
+  assets), with no credentials, wallet data, or user/device/installation
+  identifiers. `REQUEST_INSTALL_PACKAGES` is used only when the owner taps
+  **Install update** to confirm a verified APK in Android's installer.
 - No backend, analytics, crash reporting, WebView, or cloud sync.
 - Backups and device transfers are disabled (`allowBackup="false"`), so
   uninstalling Geeb, replacing your phone, or losing the payment protection

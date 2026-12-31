@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -15,6 +14,7 @@ import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,11 +52,18 @@ import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
 import dev.geeb.wallet.ui.wallet.settingsUpdateStatusText
-import dev.geeb.wallet.update.AppVersion
+import dev.geeb.wallet.update.AndroidApkArchiveInspector
+import dev.geeb.wallet.update.AndroidApkInstaller
+import dev.geeb.wallet.update.ApkVerifier
+import dev.geeb.wallet.update.GitHubApkDownloader
 import dev.geeb.wallet.update.GitHubReleaseSource
 import dev.geeb.wallet.update.UpdateController
-import dev.geeb.wallet.update.UpdateUiState
+import dev.geeb.wallet.update.UpdateStorage
+import dev.geeb.wallet.update.androidStorageSpaceChecker
+import dev.geeb.wallet.update.hasAvailableUpdate
+import dev.geeb.wallet.update.readInstalledAppIdentity
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
 
 private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
@@ -79,6 +86,22 @@ class MainActivity : FragmentActivity() {
     private var themeMode by mutableStateOf(AppThemeMode.SYSTEM)
     private var walletLoadError by mutableStateOf(false)
     private var isUpdatesOpen by mutableStateOf(false)
+
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        if (::updateController.isInitialized) {
+            updateController.onPermissionSettingsReturned()
+        }
+    }
+
+    private val installApkLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (::updateController.isInitialized) {
+            updateController.onInstallerReturned(cancelled = result.resultCode == RESULT_CANCELED)
+        }
+    }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -126,9 +149,21 @@ class MainActivity : FragmentActivity() {
             scheduler = MainLooperCleanupScheduler(),
             labelProvider = { field -> appContext.getString(field.labelRes) },
         )
+        val installedIdentity = readInstalledAppIdentity(appContext)
         updateController = UpdateController(
-            installedVersion = readInstalledVersion(),
-            releaseSource = GitHubReleaseSource(),
+            installedVersion = installedIdentity.appVersion,
+            releaseSource = GitHubReleaseSource(expectedPackageName = installedIdentity.packageName),
+            storage = UpdateStorage(File(appContext.filesDir, "updates")),
+            apkDownloader = GitHubApkDownloader(availableSpaceBytes = androidStorageSpaceChecker()),
+            apkVerifier = ApkVerifier(
+                installed = installedIdentity,
+                inspector = AndroidApkArchiveInspector(appContext),
+            ),
+            apkInstaller = AndroidApkInstaller(
+                context = appContext,
+                startPermissionSettings = { intent -> installPermissionLauncher.launch(intent) },
+                startInstaller = { intent -> installApkLauncher.launch(intent) },
+            ),
         )
 
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -218,7 +253,7 @@ class MainActivity : FragmentActivity() {
                     },
                     installedVersion = updateController.installedVersion.versionName,
                     updateStatus = settingsUpdateStatusText(updateController.state),
-                    hasUpdateIndicator = updateController.state is UpdateUiState.UpdateAvailable,
+                    hasUpdateIndicator = updateController.state.hasAvailableUpdate,
                     onOpenUpdates = { isUpdatesOpen = true },
                 )
                     if (isUpdatesOpen) {
@@ -229,6 +264,17 @@ class MainActivity : FragmentActivity() {
                                 lifecycleScope.launch {
                                     updateController.checkForUpdates()
                                 }
+                            },
+                            onDownloadUpdate = {
+                                lifecycleScope.launch {
+                                    updateController.downloadUpdate()
+                                }
+                            },
+                            onInstallUpdate = {
+                                updateController.installUpdate()
+                            },
+                            onAllowInstallSource = {
+                                updateController.openInstallPermissionSettings()
                             },
                             onClose = { isUpdatesOpen = false },
                         )
@@ -394,28 +440,6 @@ class MainActivity : FragmentActivity() {
         } catch (_: ActivityNotFoundException) {
             // Fail safely when no browser handles the external link.
         }
-    }
-
-    private fun readInstalledVersion(): AppVersion {
-        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.getPackageInfo(
-                packageName,
-                PackageManager.PackageInfoFlags.of(0L),
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0)
-        }
-        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            packageInfo.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            packageInfo.versionCode.toLong()
-        }
-        return AppVersion(
-            versionCode = versionCode,
-            versionName = packageInfo.versionName ?: "0.0.0",
-        )
     }
 
     private fun WalletStorageException.toRevealNotice(): RevealStatusNotice = when (this) {

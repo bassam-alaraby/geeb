@@ -1,11 +1,22 @@
 package dev.geeb.wallet.update
 
+import java.io.File
 import java.util.Locale
 
 data class AppVersion(
     val versionCode: Long,
     val versionName: String,
 )
+
+data class InstalledAppIdentity(
+    val packageName: String,
+    val versionCode: Long,
+    val versionName: String,
+    val signingCertSha256s: Set<String>,
+) {
+    val appVersion: AppVersion
+        get() = AppVersion(versionCode = versionCode, versionName = versionName)
+}
 
 data class ReleaseInfo(
     val versionCode: Long,
@@ -22,6 +33,17 @@ enum class UpdateFailureReason {
     RATE_LIMITED,
     MALFORMED,
     INCOMPLETE,
+    DOWNLOAD_INTERRUPTED,
+    INSUFFICIENT_STORAGE,
+    VERIFICATION_SIZE_MISMATCH,
+    VERIFICATION_DIGEST_MISMATCH,
+    VERIFICATION_INVALID_APK,
+    VERIFICATION_PACKAGE_MISMATCH,
+    VERIFICATION_VERSION_MISMATCH,
+    VERIFICATION_SIGNER_MISMATCH,
+    INSTALL_PERMISSION_DENIED,
+    INSTALL_CANCELLED,
+    INSTALL_FAILED,
 }
 
 sealed interface ReleaseSourceResult {
@@ -34,8 +56,28 @@ sealed interface UpdateUiState {
     data object Checking : UpdateUiState
     data class UpToDate(val installedVersion: AppVersion) : UpdateUiState
     data class UpdateAvailable(val release: ReleaseInfo) : UpdateUiState
+    data class Downloading(
+        val release: ReleaseInfo,
+        val bytesDownloaded: Long,
+        val totalBytes: Long,
+    ) : UpdateUiState
+    data class DownloadFailed(
+        val release: ReleaseInfo,
+        val reason: UpdateFailureReason,
+    ) : UpdateUiState
+    data class ReadyToInstall(
+        val release: ReleaseInfo,
+        val stagedFile: File,
+        val installNotice: UpdateFailureReason? = null,
+    ) : UpdateUiState
     data class Failed(val reason: UpdateFailureReason) : UpdateUiState
 }
+
+val UpdateUiState.hasAvailableUpdate: Boolean
+    get() = this is UpdateUiState.UpdateAvailable ||
+        this is UpdateUiState.Downloading ||
+        this is UpdateUiState.DownloadFailed ||
+        this is UpdateUiState.ReadyToInstall
 
 fun interface ReleaseSource {
     suspend fun fetchLatestStableRelease(): ReleaseSourceResult
