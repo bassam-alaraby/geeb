@@ -12,8 +12,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.geeb.wallet.demo.DemoCards
@@ -193,7 +193,7 @@ class WalletCardMotionTest {
         composeRule.mainClock.advanceTimeByFrame()
         assertFalse(controller.state.isRevealed)
         composeRule.onAllNodesWithTag("revealed_card_back").assertCountEquals(0)
-        composeRule.onAllNodesWithTag("blank_card_back").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("blank_card_back", useUnmergedTree = true).assertCountEquals(0)
         composeRule.assertNoPaymentLeak(*allSecrets)
 
         composeRule.mainClock.advanceTimeBy(450L)
@@ -221,12 +221,12 @@ class WalletCardMotionTest {
         composeRule.mainClock.advanceTimeByFrame()
         assertFalse("Dismissal must lock immediately", controller.state.isRevealed)
         composeRule.onAllNodesWithTag("revealed_card_back").assertCountEquals(0)
-        composeRule.onNodeWithTag("blank_card_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("blank_card_back", useUnmergedTree = true).assertIsDisplayed()
         composeRule.assertNoPaymentLeak(*allSecrets)
 
         composeRule.mainClock.advanceTimeBy(500L)
         composeRule.mainClock.autoAdvance = true
-        composeRule.onAllNodesWithTag("blank_card_back").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("blank_card_back", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithTag("centered_card_front").assertCountEquals(0)
         composeRule.assertNoPaymentLeak(*allSecrets)
 
@@ -242,7 +242,7 @@ class WalletCardMotionTest {
         composeRule.mainClock.advanceTimeByFrame()
         assertFalse("Dismissal via Back must lock immediately", controller.state.isRevealed)
         composeRule.onAllNodesWithTag("revealed_card_back").assertCountEquals(0)
-        composeRule.onNodeWithTag("blank_card_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("blank_card_back", useUnmergedTree = true).assertIsDisplayed()
         composeRule.assertNoPaymentLeak(*allSecrets)
 
         composeRule.mainClock.advanceTimeBy(500L)
@@ -266,12 +266,13 @@ class WalletCardMotionTest {
         setWalletContent(cards = manyCards, controller = controller)
 
         // Scroll stack down and confirm inspect + close preserves the scrolled position.
-        composeRule.onNodeWithTag("card_stack").performTouchInput { swipeUp() }
-        composeRule.waitForIdle()
         val lastId = "scroll-8"
+        composeRule.onNodeWithTag("card_front_$lastId").performScrollTo()
+        composeRule.waitForIdle()
         val scrolledInitialTop = composeRule.onNodeWithTag("card_front_$lastId").getUnclippedBoundsInRoot().top.value
 
         composeRule.onNodeWithTag("card_front_$lastId").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
         composeRule.onAllNodesWithText("Tap outside or press Back to return to the wallet").assertCountEquals(0)
@@ -310,10 +311,12 @@ class WalletCardMotionTest {
             click(percentOffset(0.5f, 0.12f))
         }
         composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
         composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("flip_card_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("revealed_card_back").assertIsDisplayed()
 
@@ -321,7 +324,7 @@ class WalletCardMotionTest {
         composeRule.mainClock.advanceTimeByFrame()
         assertFalse(controller.state.isRevealed)
         composeRule.onAllNodesWithTag("revealed_card_back").assertCountEquals(0)
-        composeRule.onAllNodesWithTag("blank_card_back").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("blank_card_back", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithTag("centered_card_front").assertCountEquals(0)
         composeRule.assertNoPaymentLeak(*allSecrets)
         composeRule.mainClock.autoAdvance = true

@@ -233,7 +233,7 @@ class WalletTagsTest {
             composeRule.onNodeWithTag("tag_menu_checking").performClick()
             composeRule.onNodeWithTag("delete_tag_checking").performClick()
             composeRule.onNode(isDialog()).assertIsDisplayed()
-            composeRule.onNodeWithText("2 cards", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("from 2 cards", substring = true).assertIsDisplayed()
             composeRule.onNodeWithTag("delete_tag_cancel").performClick()
             composeRule.onNodeWithTag("settings_tag_row_checking").assertIsDisplayed()
 

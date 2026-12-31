@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -195,6 +196,7 @@ class WalletUpdatesTest {
                         updateStatus = settingsUpdateStatusText(controller.state),
                         hasUpdateIndicator = controller.state.hasAvailableUpdate,
                         onOpenUpdates = { isUpdatesOpen = true },
+                        modifier = if (isUpdatesOpen) Modifier.clearAndSetSemantics {} else Modifier,
                     )
                     if (isUpdatesOpen) {
                         UpdatesScreen(
@@ -215,7 +217,7 @@ class WalletUpdatesTest {
         composeRule.onNodeWithTag("settings_updates_row").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("v1.0.0").assertIsDisplayed()
         composeRule.onNodeWithText("Up to date").assertDoesNotExist()
-        composeRule.onAllNodesWithTag("settings_updates_indicator").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("settings_updates_indicator", useUnmergedTree = true).assertCountEquals(0)
 
         composeRule.onNodeWithTag("settings_updates_row").performClick()
         composeRule.onNodeWithTag("updates_screen").assertIsDisplayed()
@@ -286,7 +288,8 @@ class WalletUpdatesTest {
 
         // Settings root shows availability dot and label.
         composeRule.onNodeWithTag("updates_back").performClick()
-        composeRule.onNodeWithTag("settings_updates_indicator").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_updates_row").performScrollTo()
+        composeRule.onNodeWithTag("settings_updates_indicator", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("v1.1.0 available").assertIsDisplayed()
 
         // Step 7: Newer release without summary omits What's new.
@@ -458,6 +461,7 @@ class WalletUpdatesTest {
             composeRule.waitForIdle()
             assertTrue(launchedFiles.isEmpty())
             composeRule.onNodeWithTag("updates_install_button").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000L) { launchedFiles.isNotEmpty() }
             assertEquals(1, launchedFiles.size)
             assertEquals(storage.stagedDir, launchedFiles.first().parentFile)
 

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -253,6 +254,7 @@ class MainActivity : FragmentActivity() {
                     updateStatus = settingsUpdateStatusText(updateController.state),
                     hasUpdateIndicator = updateController.state.hasAvailableUpdate,
                     onOpenUpdates = ::openUpdatesScreen,
+                    modifier = if (isUpdatesOpen) Modifier.clearAndSetSemantics {} else Modifier,
                 )
                     if (isUpdatesOpen) {
                         UpdatesScreen(

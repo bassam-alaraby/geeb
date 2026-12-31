@@ -239,6 +239,10 @@ fun WalletScreen(
         val current = inspection ?: return
         if (current.isClosing) return
         revealController.closeCard()
+        if (reduceMotion) {
+            inspection = null
+            return
+        }
         inspection = current.copy(
             startSlotRect = slotRectsInRoot[current.cardId] ?: current.startSlotRect,
             isClosing = true,
