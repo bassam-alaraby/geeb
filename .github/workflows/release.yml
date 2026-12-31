@@ -6,8 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (for example, v0.1.0)
+        description: Existing release tag (for example, v1.0.0)
         required: true
+        type: string
+      summary:
+        description: Optional short English summary for What's new
+        required: false
         type: string
 
 permissions:
@@ -69,26 +73,59 @@ jobs:
 
           ./gradlew --no-daemon --no-build-cache --no-configuration-cache assembleRelease
 
-      - name: Verify release APK
+      - name: Verify release APK and generate matching metadata
+        env:
+          RELEASE_SUMMARY: ${{ inputs.summary }}
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
           ./scripts/verify-apk.sh "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
           cp "$apk" "$RUNNER_TEMP/geeb.apk"
+          summary_arg=()
+          if [[ -n "${RELEASE_SUMMARY:-}" ]]; then
+            summary_arg=(--summary "$RELEASE_SUMMARY")
+          fi
+          python3 scripts/generate-release-metadata.py generate \
+            --apk "$RUNNER_TEMP/geeb.apk" \
+            --tag "$RELEASE_TAG" \
+            --output "$RUNNER_TEMP/geeb-update.json" \
+            --require-signature \
+            "${summary_arg[@]}"
+          python3 scripts/generate-release-metadata.py verify \
+            --apk "$RUNNER_TEMP/geeb.apk" \
+            --metadata "$RUNNER_TEMP/geeb-update.json" \
+            --tag "$RELEASE_TAG" \
+            --require-signature
 
-      - name: Upload verified APK artifact
+      - name: Upload verified APK and metadata artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: geeb
-          path: ${{ runner.temp }}/geeb.apk
+          path: |
+            ${{ runner.temp }}/geeb.apk
+            ${{ runner.temp }}/geeb-update.json
           if-no-files-found: error
 
-      - name: Publish verified APK to GitHub Releases
+      - name: Publish verified APK and metadata to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          prerelease_flag=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            prerelease_flag=(--prerelease)
+          fi
           if gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" > /dev/null; then
-            gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" "$RUNNER_TEMP/geeb.apk"
+            gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" \
+              "$RUNNER_TEMP/geeb.apk" \
+              "$RUNNER_TEMP/geeb-update.json"
           else
-            gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes -- "$RELEASE_TAG" "$RUNNER_TEMP/geeb.apk"
+            gh release create --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
+              "${prerelease_flag[@]}" -- "$RELEASE_TAG" \
+              "$RUNNER_TEMP/geeb.apk" \
+              "$RUNNER_TEMP/geeb-update.json"
+            assets="$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' -- "$RELEASE_TAG")"
+            grep -Fxq "geeb.apk" <<< "$assets"
+            grep -Fxq "geeb-update.json" <<< "$assets"
+            gh release edit --repo "$GITHUB_REPOSITORY" --draft=false -- "$RELEASE_TAG"
           fi

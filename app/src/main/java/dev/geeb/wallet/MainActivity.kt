@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -21,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import dev.geeb.wallet.data.CardVisibilityStore
 import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.data.ThemePreferencesStore
@@ -45,6 +47,10 @@ import dev.geeb.wallet.security.SecureClipboardController
 import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.WalletScreen
+import dev.geeb.wallet.update.AppVersion
+import dev.geeb.wallet.update.GitHubReleaseSource
+import dev.geeb.wallet.update.UpdateController
+import kotlinx.coroutines.launch
 import java.io.IOException
 
 private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
@@ -57,6 +63,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var themePreferences: ThemePreferencesStore
     private lateinit var authenticator: CardAuthenticator
     private lateinit var clipboardController: SecureClipboardController
+    private lateinit var updateController: UpdateController
     private val revealController = RevealSessionController(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
@@ -110,6 +117,10 @@ class MainActivity : FragmentActivity() {
             backend = AndroidSecureClipboardBackend(appContext),
             scheduler = MainLooperCleanupScheduler(),
             labelProvider = { field -> appContext.getString(field.labelRes) },
+        )
+        updateController = UpdateController(
+            installedVersion = readInstalledVersion(),
+            releaseSource = GitHubReleaseSource(),
         )
 
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -195,6 +206,13 @@ class MainActivity : FragmentActivity() {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL)))
                         } catch (_: ActivityNotFoundException) {
                             // Fail safely when no browser handles the Support link.
+                        }
+                    },
+                    installedVersion = updateController.installedVersion,
+                    updateState = updateController.state,
+                    onCheckForUpdates = {
+                        lifecycleScope.launch {
+                            updateController.checkForUpdates()
                         }
                     },
                 )
@@ -350,6 +368,28 @@ class MainActivity : FragmentActivity() {
         }.onSuccess { updatedFronts ->
             ownerCards = updatedFronts
         }
+    }
+
+    private fun readInstalledVersion(): AppVersion {
+        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            packageInfo.versionCode.toLong()
+        }
+        return AppVersion(
+            versionCode = versionCode,
+            versionName = packageInfo.versionName ?: "0.0.0",
+        )
     }
 
     private fun WalletStorageException.toRevealNotice(): RevealStatusNotice = when (this) {

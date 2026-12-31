@@ -108,6 +108,8 @@ import dev.geeb.wallet.ui.components.CardBackView
 import dev.geeb.wallet.ui.components.CardCornerRadius
 import dev.geeb.wallet.ui.components.CardFrontView
 import dev.geeb.wallet.ui.components.WalletMark
+import dev.geeb.wallet.update.AppVersion
+import dev.geeb.wallet.update.UpdateUiState
 import kotlinx.coroutines.delay
 import java.time.YearMonth
 import kotlin.math.roundToInt
@@ -160,6 +162,9 @@ fun WalletScreen(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
     onOpenSupport: (() -> Unit)? = null,
+    installedVersion: AppVersion? = null,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: (() -> Unit)? = null,
     currentMonth: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
@@ -334,6 +339,9 @@ fun WalletScreen(
             themeMode = themeMode,
             onThemeModeChange = onThemeModeChange,
             onOpenSupport = onOpenSupport,
+            installedVersion = installedVersion,
+            updateState = updateState,
+            onCheckForUpdates = onCheckForUpdates,
             modifier = modifier,
         )
         return

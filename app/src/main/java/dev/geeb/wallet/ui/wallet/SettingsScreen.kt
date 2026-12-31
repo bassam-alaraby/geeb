@@ -49,6 +49,8 @@ import dev.geeb.wallet.model.collectUniqueTags
 import dev.geeb.wallet.model.countCardsWithTag
 import dev.geeb.wallet.model.tagKey
 import dev.geeb.wallet.security.VisibilityStatusNotice
+import dev.geeb.wallet.update.AppVersion
+import dev.geeb.wallet.update.UpdateUiState
 
 private data class RenameDialogState(
     val target: String,
@@ -74,6 +76,9 @@ fun SettingsScreen(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
     onOpenSupport: (() -> Unit)? = null,
+    installedVersion: AppVersion? = null,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onCheckForUpdates: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val tags = remember(ownerCards) { collectUniqueTags(ownerCards) }
@@ -82,6 +87,18 @@ fun SettingsScreen(
     var actionErrorRes by remember { mutableStateOf<Int?>(null) }
     var visibilityNotice by remember { mutableStateOf<VisibilityStatusNotice?>(null) }
     var isUpdatingVisibility by remember { mutableStateOf(false) }
+    var isUpdatesOpen by remember { mutableStateOf(false) }
+
+    if (isUpdatesOpen && installedVersion != null && onCheckForUpdates != null) {
+        UpdatesScreen(
+            installedVersion = installedVersion,
+            updateState = updateState,
+            onCheckForUpdates = onCheckForUpdates,
+            onClose = { isUpdatesOpen = false },
+            modifier = modifier,
+        )
+        return
+    }
 
     BackHandler(onBack = onClose)
 
@@ -263,6 +280,23 @@ fun SettingsScreen(
                 if (onOpenSupport != null) {
                     SettingsSectionDivider()
                     SupportSettingsSection(onOpenSupport = onOpenSupport)
+                }
+
+                if (installedVersion != null && onCheckForUpdates != null) {
+                    SettingsSectionDivider()
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_updates_section"),
+                    ) {
+                        SettingsUpdatesEntry(
+                            installedVersion = installedVersion,
+                            updateState = updateState,
+                            onClick = { isUpdatesOpen = true },
+                        )
+                    }
                 }
             }
         }

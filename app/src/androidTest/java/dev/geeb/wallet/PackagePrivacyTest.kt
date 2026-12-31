@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 class PackagePrivacyTest {
 
     @Test
-    fun installedPackageOmitsNetworkPermissionsAnalyticsAndDisablesBackup() {
+    fun installedPackageLimitsPermissionsToUpdatesOmitsAnalyticsAndDisablesBackup() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packageManager = context.packageManager
         val flags = PackageManager.GET_PERMISSIONS or
@@ -34,17 +34,28 @@ class PackagePrivacyTest {
         }
 
         val requestedPermissions = packageInfo.requestedPermissions?.toSet().orEmpty()
-        assertFalse(
-            "Geeb must not request INTERNET permission",
+        assertTrue(
+            "Geeb updater requires INTERNET permission (ADR-0003)",
             "android.permission.INTERNET" in requestedPermissions,
         )
         assertFalse(
-            "Geeb must not request ACCESS_NETWORK_STATE permission",
+            "Geeb must not request ACCESS_NETWORK_STATE permission for manual checks",
             "android.permission.ACCESS_NETWORK_STATE" in requestedPermissions,
         )
         assertFalse(
-            "Geeb must not request ACCESS_WIFI_STATE permission",
+            "Geeb must not request ACCESS_WIFI_STATE permission for manual checks",
             "android.permission.ACCESS_WIFI_STATE" in requestedPermissions,
+        )
+        val dynamicReceiverPermission = "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        val unexpectedPermissions = requestedPermissions - setOf(
+            "android.permission.INTERNET",
+            "android.permission.USE_BIOMETRIC",
+            "android.permission.USE_FINGERPRINT",
+            dynamicReceiverPermission,
+        )
+        assertTrue(
+            "Unexpected permissions outside ADR-0002/ADR-0003 allowlist: $unexpectedPermissions",
+            unexpectedPermissions.isEmpty(),
         )
 
         val forbiddenComponentTokens = listOf("firebase", "gms", "analytics", "crashlytics", "sentry")
@@ -63,6 +74,7 @@ class PackagePrivacyTest {
         assertNotNull(appInfo)
         val allowBackup = (appInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
         assertFalse("Geeb must disable Android backup", allowBackup)
-        assertTrue("Package must have a launcher label", appInfo.loadLabel(packageManager).toString() == "Geeb")
+        val label = appInfo.loadLabel(packageManager).toString()
+        assertTrue("Package must have a Geeb launcher label, got '$label'", label.startsWith("Geeb"))
     }
 }
