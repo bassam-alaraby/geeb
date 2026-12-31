@@ -222,6 +222,8 @@
     <string name="updates_new_version">Version %1$s</string>
     <string name="updates_download_size">Download size: %1$s</string>
     <string name="updates_whats_new_title">What\'s new</string>
+    <string name="updates_installed_whats_new">What\'s new in %1$s</string>
+    <string name="updates_installed_notes">• Check for updates here in Settings. You can turn on Wi-Fi downloads and choose when to install.\n\n• Preview what appears on your cards and confirm all visibility changes with one unlock.\n\n• Cards flip more slowly and slide back into place. Sensitive details disappear as soon as you close a card.\n\n• Fixed a crash that prevented Geeb from opening.</string>
     <string name="updates_whats_new_expanded">Expanded</string>
     <string name="updates_whats_new_collapsed">Collapsed</string>
     <string name="updates_error_offline">Could not reach GitHub. Check your connection and try again.</string>

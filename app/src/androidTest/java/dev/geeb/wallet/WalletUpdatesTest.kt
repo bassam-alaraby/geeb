@@ -54,6 +54,7 @@ import dev.geeb.wallet.update.UpdateNotifier
 import dev.geeb.wallet.update.UpdatePreferencesStore
 import dev.geeb.wallet.update.UpdateScheduler
 import dev.geeb.wallet.update.UpdateStorage
+import dev.geeb.wallet.update.UpdateUiState
 import dev.geeb.wallet.update.hasAvailableUpdate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -114,6 +115,43 @@ class WalletUpdatesTest {
             $summaryField
         }"""
         return releasesJson to metadataJson
+    }
+
+    @Test
+    fun installedNotesAreReadableOfflineAndSeparateFromAvailableReleaseNotes() {
+        val state = mutableStateOf<UpdateUiState>(UpdateUiState.Idle)
+        val version = AppVersion(versionCode = 3L, versionName = "1.0.1")
+        composeRule.setContent {
+            GeebTheme {
+                UpdatesScreen(
+                    installedVersion = version,
+                    updateState = state.value,
+                    onCheckForUpdates = { error("Reading installed notes must not check for updates") },
+                    onClose = {},
+                )
+            }
+        }
+        val toggle = composeRule.onNodeWithTag("updates_installed_whats_new_toggle")
+        val body = composeRule.onNodeWithTag("updates_installed_whats_new_body")
+        composeRule.onNodeWithText("What's new in 1.0.1").assertIsDisplayed()
+        body.assertDoesNotExist()
+        toggle.performClick()
+        body.performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { state.value = UpdateUiState.Failed(UpdateFailureReason.OFFLINE) }
+        body.assertExists()
+        composeRule.runOnIdle { state.value = UpdateUiState.UpToDate(version) }
+        body.assertExists()
+        composeRule.runOnIdle {
+            state.value = UpdateUiState.UpdateAvailable(
+                ReleaseInfo(4L, "1.1.0", "v1.1.0", "https://example.com/geeb.apk", 1024L, sha256, "Next release"),
+            )
+        }
+        composeRule.onNodeWithText("Next release").assertDoesNotExist()
+        composeRule.onNodeWithTag("updates_whats_new_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithText("Next release").assertIsDisplayed()
+        toggle.performScrollTo().performClick()
+        body.assertDoesNotExist()
+        composeRule.onNodeWithText("Next release").assertExists()
     }
 
     @Test

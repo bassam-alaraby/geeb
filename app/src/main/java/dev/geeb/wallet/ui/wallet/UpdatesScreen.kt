@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -135,7 +136,7 @@ fun SettingsUpdatesEntry(
 
 /**
  * Focused Updates screen. Shows installed version, short status,
- * manual check/download/install actions, progress, newer release details and collapsed What's new.
+ * manual actions, progress, and separate notes for installed and available versions.
  */
 @Composable
 fun UpdatesScreen(
@@ -422,6 +423,21 @@ fun UpdatesScreen(
                     }
                 }
 
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        WhatsNew(
+                            title = stringResource(R.string.updates_installed_whats_new, installedVersion.versionName),
+                            summary = stringResource(R.string.updates_installed_notes),
+                            versionCode = installedVersion.versionCode,
+                            tag = "updates_installed_whats_new",
+                        )
+                    }
+                }
+
                 if (onAutoCheckEnabledChange != null || onAutoDownloadOnWifiEnabledChange != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -567,10 +583,6 @@ private fun ReleaseDetailsCard(
     release: ReleaseInfo,
     downloadingState: UpdateUiState.Downloading?,
 ) {
-    var isWhatsNewExpanded by remember(release.versionCode) { mutableStateOf(false) }
-    val expandedLabel = stringResource(R.string.updates_whats_new_expanded)
-    val collapsedLabel = stringResource(R.string.updates_whats_new_collapsed)
-
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
@@ -639,45 +651,54 @@ private fun ReleaseDetailsCard(
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) {
-                            isWhatsNewExpanded = !isWhatsNewExpanded
-                        }
-                        .semantics {
-                            stateDescription = if (isWhatsNewExpanded) {
-                                expandedLabel
-                            } else {
-                                collapsedLabel
-                            }
-                        }
-                        .padding(vertical = 4.dp)
-                        .testTag("updates_whats_new_toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.updates_whats_new_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = if (isWhatsNewExpanded) "−" else "+",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (isWhatsNewExpanded) {
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("updates_whats_new_body"),
-                    )
-                }
+                WhatsNew(
+                    title = stringResource(R.string.updates_whats_new_title),
+                    summary = summary,
+                    versionCode = release.versionCode,
+                    tag = "updates_whats_new",
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun WhatsNew(title: String, summary: String, versionCode: Long, tag: String) {
+    var expanded by remember(versionCode) { mutableStateOf(false) }
+    val state = stringResource(
+        if (expanded) R.string.updates_whats_new_expanded else R.string.updates_whats_new_collapsed,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { expanded = !expanded }
+            .semantics { stateDescription = state }
+            .heightIn(min = 48.dp)
+            .testTag("${tag}_toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (expanded) "−" else "+",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    if (expanded) {
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(bottom = 12.dp)
+                .testTag("${tag}_body"),
+        )
     }
 }
 

@@ -46,9 +46,10 @@ re-uploads both verified assets and publishes only after verification.
 Rerunning an already-published tag fails safely without modifying the
 release so a mismatched APK/metadata pair is never exposed.
 
-For the in-app What's new section, add a short English summary of just that
-release to `docs/releases/<tag>.txt` before tagging. A nonempty summary
-entered when running the workflow manually takes precedence.
+Before tagging, update `updates_installed_notes` in `app/src/main/res/values/strings.xml`
+for readers who have already installed the release. Add a shorter summary to
+`docs/releases/<tag>.txt` for the update preview. A nonempty summary entered
+when running the workflow manually overrides the preview.
 
 Keep `GEEB_KEYSTORE_BASE64` and `GEEB_STORE_PASSWORD` in the protected
 `release` environment, restricted to `main` and `v*` tags. The workflow

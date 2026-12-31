@@ -1,1 +1,1 @@
-Fixed a crash that prevented Geeb from opening.
+Check for updates in Settings and optionally download them over Wi-Fi. Preview card visibility changes and confirm them with one unlock. Cards now flip and slide back more smoothly. This release also fixes a crash that prevented Geeb from opening.
