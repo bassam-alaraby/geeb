@@ -14,9 +14,9 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     const announcement = document.querySelector(".announcement");
-    const dismissalKey = "geeb-dismissed-v1.0.0";
+    const dismissalKey = "geeb-dismissed-v1.0.1";
     // Two weeks after publication, independent of the visitor’s first visit.
-    const expires = Date.parse("2027-01-14T17:16:28Z");
+    const expires = Date.parse("2027-01-14T19:04:16Z");
     if (Date.now() < expires) {
       announcement.hidden = false;
       try {

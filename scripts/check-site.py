@@ -19,7 +19,7 @@ HERO_LINKS = {"download-apk": DOWNLOAD, "support-geeb": SUPPORT}
 EXTERNAL_LINKS = {
     REPOSITORY,
     RELEASES,
-    f"{REPOSITORY}/releases/tag/v1.0.0",
+    f"{REPOSITORY}/releases/tag/v1.0.1",
     f"{REPOSITORY}/releases",
     f"{REPOSITORY}/issues",
     f"{REPOSITORY}/blob/main/SECURITY.md",
