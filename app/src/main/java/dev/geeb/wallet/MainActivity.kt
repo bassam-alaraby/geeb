@@ -48,6 +48,7 @@ import dev.geeb.wallet.ui.wallet.WalletScreen
 import java.io.IOException
 
 private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
+private const val SOURCE_CODE_URL = "https://github.com/bassam-alaraby/geeb"
 
 class MainActivity : FragmentActivity() {
 
@@ -191,12 +192,12 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                     onOpenSupport = {
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL)))
-                        } catch (_: ActivityNotFoundException) {
-                            // Fail safely when no browser handles the Support link.
-                        }
+                        openExternalUrl(SUPPORT_URL)
                     },
+                    onOpenSourceCode = {
+                        openExternalUrl(SOURCE_CODE_URL)
+                    },
+                    installedVersion = installedVersionName(),
                 )
             }
         }
@@ -351,6 +352,19 @@ class MainActivity : FragmentActivity() {
             ownerCards = updatedFronts
         }
     }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            // Fail safely when no browser handles the external link.
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedVersionName(): String? = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun WalletStorageException.toRevealNotice(): RevealStatusNotice = when (this) {
         is WalletStorageException.SecureAuthUnavailable -> RevealStatusNotice.SECURE_AUTH_UNAVAILABLE

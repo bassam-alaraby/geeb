@@ -188,62 +188,116 @@ class WalletCardVisibilityTest {
             composeRule.assertNoPaymentLeak(*forbidden)
             closeCenteredCard()
 
-            // 2. Open Settings: verify default switch states and test rejected changes.
+            // 2. Open Settings -> Card visibility sub-screen: fictitious preview only, Apply hidden initially.
             composeRule.onNodeWithTag("settings_button").performClick()
+            composeRule.onNodeWithTag("settings_nav_visibility").performClick()
+            composeRule.onNodeWithTag("visibility_preview_card").assertIsDisplayed()
+            composeRule.onNodeWithTag("visibility_apply_button").assertDoesNotExist()
             composeRule.onNodeWithTag("visibility_toggle_card_label").assertIsOn()
             composeRule.onNodeWithTag("visibility_toggle_network_logo").assertIsOn()
             composeRule.onNodeWithTag("visibility_toggle_chip").assertIsOn()
             composeRule.onNodeWithTag("visibility_toggle_tags").assertIsOn()
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").assertIsOff()
 
-            // Cancelled auth retains cardholder name OFF.
-            authenticator.nextResult = { DeviceAuthResult.Cancelled }
-            composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
-            composeRule.onNodeWithTag("visibility_toggle_cardholder_name").assertIsOff()
-            composeRule.onNodeWithTag("settings_visibility_notice").assertIsDisplayed()
-            assertFalse(store.load().showCardholderName)
+            // Preview uses fictitious card only, never real cardholder or card label.
+            val initialPreview = collectSemanticsStrings(
+                composeRule.onNodeWithTag("visibility_preview_card").fetchSemanticsNode(),
+            ).joinToString(" ")
+            assertFalse("Preview must not expose real owner card label", initialPreview.contains("Travel Visa"))
+            assertFalse("Preview must hide sample cardholder by default", initialPreview.contains("Sample Holder"))
+            assertFalse("Preview must never expose real owner cardholder", initialPreview.contains("Amira Hassan"))
 
-            // Failed auth retains chip ON.
-            authenticator.nextResult = { DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED) }
-            composeRule.onNodeWithTag("visibility_toggle_chip").performScrollTo().performClick()
-            composeRule.onNodeWithTag("visibility_toggle_chip").assertIsOn()
-            composeRule.onNodeWithTag("settings_visibility_notice").assertIsDisplayed()
-            assertTrue(store.load().showChip)
-
-            // 3. Approve enabling Cardholder Name: exactly 1 non-crypto prompt for multiple cards.
+            // Draft toggle updates preview immediately with zero prompts, and reverting hides Apply again.
             authenticator.resetCounts()
-            authenticator.nextResult = { cipher -> DeviceAuthResult.Succeeded(cipher) }
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").assertIsOn()
+            val draftPreview = collectSemanticsStrings(
+                composeRule.onNodeWithTag("visibility_preview_card").fetchSemanticsNode(),
+            ).joinToString(" ")
+            assertTrue("Preview must show sample cardholder when drafted ON", draftPreview.contains("Sample Holder"))
+            assertFalse("Preview must never expose real owner cardholder", draftPreview.contains("Amira Hassan"))
+            composeRule.onNodeWithTag("visibility_apply_button").assertIsDisplayed()
+            assertEquals(0, authenticator.nonCryptoCallCount)
+            assertFalse(store.load().showCardholderName)
+
+            composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
+            composeRule.onNodeWithTag("visibility_toggle_cardholder_name").assertIsOff()
+            composeRule.onNodeWithTag("visibility_apply_button").assertDoesNotExist()
+            assertEquals(0, authenticator.nonCryptoCallCount)
+
+            // Leaving Card visibility via Back discards unapplied draft without prompting.
+            composeRule.onNodeWithTag("visibility_toggle_chip").performScrollTo().performClick()
+            composeRule.onNodeWithTag("visibility_apply_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_back").performClick()
+            composeRule.onNodeWithTag("settings_nav_visibility").performClick()
+            composeRule.onNodeWithTag("visibility_toggle_chip").assertIsOn()
+            composeRule.onNodeWithTag("visibility_apply_button").assertDoesNotExist()
+            assertTrue(store.load().showChip)
+            assertEquals(0, authenticator.nonCryptoCallCount)
+
+            // Cancelled auth leaves saved settings and real cards unchanged, draft stays ready for retry.
+            composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
+            composeRule.onNodeWithTag("visibility_toggle_chip").performScrollTo().performClick()
+            authenticator.nextResult = { DeviceAuthResult.Cancelled }
+            composeRule.onNodeWithTag("visibility_apply_button").performClick()
+            composeRule.onNodeWithTag("visibility_toggle_cardholder_name").assertIsOn()
+            composeRule.onNodeWithTag("visibility_toggle_chip").assertIsOff()
+            composeRule.onNodeWithTag("settings_visibility_notice").assertIsDisplayed()
+            composeRule.onNodeWithTag("visibility_apply_button").assertIsDisplayed()
+            assertFalse(store.load().showCardholderName)
+            assertTrue(store.load().showChip)
+
+            // Failed auth also retains saved settings untouched.
+            authenticator.nextResult = { DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED) }
+            composeRule.onNodeWithTag("visibility_apply_button").performClick()
+            composeRule.onNodeWithTag("settings_visibility_notice").assertIsDisplayed()
+            assertFalse(store.load().showCardholderName)
+            assertTrue(store.load().showChip)
+            assertFalse(visibility.showCardholderName)
+            assertTrue(visibility.showChip)
+
+            // 3. Approve the whole batch (cardholder ON + chip OFF): exactly 1 non-crypto prompt.
+            authenticator.resetCounts()
+            authenticator.nextResult = { cipher -> DeviceAuthResult.Succeeded(cipher) }
+            composeRule.onNodeWithTag("visibility_apply_button").performClick()
+            composeRule.onNodeWithTag("visibility_apply_button").assertDoesNotExist()
             assertTrue(store.load().showCardholderName)
+            assertFalse(store.load().showChip)
             assertEquals(1, authenticator.nonCryptoCallCount)
             assertEquals(0, authenticator.cryptoCallCount)
 
+            // Back to Settings root, then back to Wallet.
+            composeRule.onNodeWithTag("settings_back").performClick()
             composeRule.onNodeWithTag("settings_back").performClick()
             assertDescendantCount("card_front_${expiredCard.id}", "card_front_cardholder", 1)
+            assertDescendantCount("card_front_${expiredCard.id}", "card_front_chip", 0)
             assertCardContains(expiredCard.id, "Amira Hassan")
             assertDescendantCount("card_front_${namelessCard.id}", "card_front_cardholder", 0)
             composeRule.assertNoPaymentLeak(*forbidden)
 
             openCard(expiredCard.id)
             assertDescendantCount("centered_card_front", "card_front_cardholder", 1)
+            assertDescendantCount("centered_card_front", "card_front_chip", 0)
             composeRule.assertNoPaymentLeak(*forbidden)
             closeCenteredCard()
 
-            // 4. Turn off label, network logo, chip, tags, and cardholder name (1 prompt each).
+            // 4. Turn off all remaining visible fields together in ONE batch (1 prompt total).
             composeRule.onNodeWithTag("settings_button").performClick()
+            composeRule.onNodeWithTag("settings_nav_visibility").performClick()
             authenticator.resetCounts()
             listOf(
                 "visibility_toggle_card_label",
                 "visibility_toggle_network_logo",
-                "visibility_toggle_chip",
                 "visibility_toggle_tags",
                 "visibility_toggle_cardholder_name",
             ).forEach { tag ->
                 composeRule.onNodeWithTag(tag).performScrollTo().performClick()
                 composeRule.onNodeWithTag(tag).assertIsOff()
             }
-            assertEquals(5, authenticator.nonCryptoCallCount)
+            assertEquals(0, authenticator.nonCryptoCallCount)
+            composeRule.onNodeWithTag("visibility_apply_button").performClick()
+            composeRule.onNodeWithTag("visibility_apply_button").assertDoesNotExist()
+            assertEquals(1, authenticator.nonCryptoCallCount)
             assertEquals(0, authenticator.cryptoCallCount)
 
             // Simulate cold start reload from disk.
@@ -262,6 +316,7 @@ class WalletCardVisibilityTest {
             assertFalse(diskBytes.contains("4000123456789010"))
             assertFalse(diskBytes.contains("432"))
 
+            composeRule.onNodeWithTag("settings_back").performClick()
             composeRule.onNodeWithTag("settings_back").performClick()
             composeRule.runOnIdle {
                 visibility = reloadedVisibility
@@ -296,10 +351,13 @@ class WalletCardVisibilityTest {
 
             // 5. Re-enabling Cardholder Name restores the preserved name immediately with 1 prompt.
             composeRule.onNodeWithTag("settings_button").performClick()
+            composeRule.onNodeWithTag("settings_nav_visibility").performClick()
             authenticator.resetCounts()
             composeRule.onNodeWithTag("visibility_toggle_cardholder_name").performScrollTo().performClick()
+            composeRule.onNodeWithTag("visibility_apply_button").performClick()
             assertEquals(1, authenticator.nonCryptoCallCount)
             assertEquals(0, authenticator.cryptoCallCount)
+            composeRule.onNodeWithTag("settings_back").performClick()
             composeRule.onNodeWithTag("settings_back").performClick()
             assertDescendantCount("card_front_${expiredCard.id}", "card_front_cardholder", 1)
             assertCardContains(expiredCard.id, "Amira Hassan")

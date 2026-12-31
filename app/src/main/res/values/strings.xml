@@ -59,9 +59,9 @@
 
     <string name="field_cardholder_name">Cardholder name (optional)</string>
     <string name="field_cardholder_name_placeholder">Name on card</string>
-    <string name="field_cardholder_name_helper">Hidden on the card front by default</string>
+    <string name="field_cardholder_name_helper">Hidden on front by default</string>
     <string name="field_cvv">CVV (optional)</string>
-    <string name="field_cvv_helper">3 or 4 digits, if saved</string>
+    <string name="field_cvv_helper">3–4 digits</string>
     <string name="error_cvv_invalid">Enter 3 or 4 digits, or leave blank.</string>
     <string name="card_back_cvv_label">CVV</string>
     <string name="card_back_cardholder_label">Cardholder name</string>
@@ -82,7 +82,7 @@
     <string name="field_card_network">Card network</string>
     <string name="field_card_network_suggested">Suggested offline from card number</string>
     <string name="field_card_network_manual">Selected manually</string>
-    <string name="field_card_network_helper">Optional. Choose manually if not detected.</string>
+    <string name="field_card_network_helper">Choose manually if needed</string>
     <string name="card_network_mark_amex">AMEX</string>
 
     <!-- Secure clipboard (#6) -->
@@ -99,14 +99,22 @@
     <!-- Tags and Settings (#10) -->
     <string name="field_tags">Tags (optional)</string>
     <string name="field_tags_placeholder">Debit, Prepaid, Travel</string>
-    <string name="field_tags_helper">Separate multiple tags with commas. Keep sensitive details out of tags.</string>
+    <string name="field_tags_helper">Comma-separated · avoid card details</string>
     <string name="action_add_tag">Add</string>
     <string name="tag_filter_all">All</string>
     <string name="action_settings">Settings</string>
+    <string name="action_settings_update_available">Settings, update available</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="settings_group_wallet">Wallet</string>
+    <string name="settings_group_about">About</string>
+    <string name="settings_manage_tags_title">Manage tags</string>
+    <plurals name="settings_manage_tags_accessibility">
+        <item quantity="one">Manage tags, %1$d tag</item>
+        <item quantity="other">Manage tags, %1$d tags</item>
+    </plurals>
+    <string name="settings_tag_more_options">More options for %1$s</string>
     <string name="action_back">Back</string>
-    <string name="settings_tags_title">Tags</string>
-    <string name="settings_tags_description">Rename a tag to update every linked card. Deleting a tag removes only its associations and keeps all cards intact.</string>
     <string name="settings_tags_empty">No tags yet. Create tags while adding a card.</string>
     <plurals name="settings_tag_card_count">
         <item quantity="one">%1$d card</item>
@@ -148,15 +156,20 @@
     <string name="card_color_preset_graphite">Graphite</string>
     <string name="card_color_preset_sage">Soft sage</string>
 
-    <!-- Card visibility (#12) -->
+    <!-- Card visibility (#12, #29) -->
     <string name="settings_visibility_title">Card visibility</string>
-    <string name="settings_visibility_description">Choose which identifying details appear on all card fronts before unlocking. Changes require device verification. Payment details always stay hidden until unlocked.</string>
+    <string name="visibility_preview_label">Travel card</string>
+    <string name="visibility_preview_holder">Sample Holder</string>
+    <string name="visibility_preview_tag_primary">Travel</string>
+    <string name="visibility_preview_tag_secondary">Debit</string>
+    <string name="visibility_preview_caption">Preview</string>
+    <string name="action_apply_changes">Apply changes</string>
     <string name="visibility_field_card_label">Card label</string>
     <string name="visibility_field_network_logo">Network logo</string>
     <string name="visibility_field_chip">Chip</string>
     <string name="visibility_field_tags">Tags</string>
     <string name="visibility_field_cardholder_name">Cardholder name</string>
-    <string name="visibility_field_cardholder_hint">Stays visible on the unlocked card back when turned off</string>
+    <string name="visibility_field_cardholder_hint">Stays on unlocked back when off</string>
     <string name="visibility_auth_prompt_title">Update card visibility</string>
     <string name="visibility_auth_prompt_subtitle">Verify to apply card visibility changes</string>
     <string name="visibility_notice_cancelled">Card visibility settings were not changed.</string>
@@ -166,18 +179,19 @@
     <string name="visibility_notice_key_unavailable">Settings could not be applied because the security key is unavailable.</string>
     <string name="visibility_notice_data_error">Card visibility settings could not be updated.</string>
 
-    <!-- Reorder & theme (#13) -->
-    <string name="settings_theme_title">Theme</string>
-    <string name="settings_theme_description">Choose how Geeb appears. Changing the theme does not alter your cards or require unlocking.</string>
+    <!-- Reorder & theme (#13, #29) -->
     <string name="theme_mode_system">System</string>
-    <string name="theme_mode_system_description">Follow your device theme</string>
     <string name="theme_mode_light">Light</string>
-    <string name="theme_mode_light_description">Always use light appearance</string>
     <string name="theme_mode_dark">Dark</string>
-    <string name="theme_mode_dark_description">Always use dark appearance</string>
 
-    <!-- Support Geeb (#18) -->
+    <!-- About & external links (#18, #29) -->
+    <string name="settings_updates_title">Updates</string>
+    <string name="settings_updates_version">v%1$s</string>
+    <string name="settings_updates_available_description">Update available</string>
     <string name="settings_support_title">Support Geeb</string>
-    <string name="settings_support_description">Supporting Geeb is completely optional and immediately opens PayPal in your browser outside the app. It does not unlock any features, and Geeb stays free and offline.</string>
-    <string name="action_support_paypal">Support on PayPal</string>
+    <string name="settings_support_subtitle">Optional · PayPal</string>
+    <string name="settings_support_accessibility">Support Geeb on PayPal, optional, opens in browser</string>
+    <string name="settings_source_code_title">Source code</string>
+    <string name="settings_source_code_subtitle">GitHub</string>
+    <string name="settings_source_code_accessibility">Source code on GitHub, opens in browser</string>
 </resources>

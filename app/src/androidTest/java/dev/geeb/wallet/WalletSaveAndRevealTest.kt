@@ -392,4 +392,36 @@ class WalletSaveAndRevealTest {
             storageDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun addCardShowsShortenedHintsReachableSaveAndErrorNearSaveInDarkTheme() {
+        composeRule.setContent {
+            GeebTheme(darkTheme = true) {
+                WalletScreen(
+                    ownerCards = emptyList(),
+                    demoCards = DemoCards.entries,
+                    onAddCard = { throw IllegalStateException("Storage unavailable") },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("wallet_empty_state").assertIsDisplayed()
+        composeRule.onNodeWithTag("add_card_fab").performClick()
+        composeRule.onNodeWithText("3–4 digits").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Comma-separated · avoid card details").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("add_card_save").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("input_card_label").performScrollTo().performTextInput("Dark Theme Card")
+        composeRule.onNodeWithTag("input_card_number").performScrollTo().performTextInput("4000123456789010")
+        composeRule.onNodeWithTag("input_card_expiry").performScrollTo().performTextInput("0829")
+        Espresso.closeSoftKeyboard()
+        composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().performClick()
+
+        val errorBounds = composeRule.onNodeWithTag("add_card_error").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val saveBounds = composeRule.onNodeWithTag("add_card_save").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected save error directly above Save button: $errorBounds vs $saveBounds",
+            errorBounds.bottom <= saveBounds.top,
+        )
+    }
 }
