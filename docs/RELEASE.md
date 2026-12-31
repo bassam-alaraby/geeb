@@ -9,8 +9,10 @@ You can also run `adb install -r geeb.apk` from a connected computer.
 ## Same-key updates
 
 Install over the existing app to preserve cards and settings. Owners on
-v0.1.0 will need to install the first release with in-app updates this way.
-**Uninstalling erases the wallet.** Backups and device transfer are disabled.
+v0.1.0 (`versionCode = 1`) must perform a one-time manual install of the
+signed v1.0.0 APK (`versionCode = 2`) **over the existing app** to keep their
+wallet and receive subsequent updates inside Geeb. **Uninstalling erases the
+wallet.** Backups and device transfer are disabled.
 
 ### Trying Geeb Debug
 
@@ -127,13 +129,15 @@ APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -maxdepth 2 -
   app/build/outputs/apk/release/app-release.apk
 ```
 
-Without credentials, Gradle produces an unsigned APK. Only distribute the
-verified, signed build.
+Without credentials, Gradle produces an unsigned APK. Never distribute an
+unsigned or test-signed APK; only distribute a build signed with the original
+Geeb release keystore after verification passes.
 
 ## Release checklist
 
 Run these checks on each candidate using fictitious cards. Record results
-and any untested cases in the release issue. Use a disposable profile or
+and any untested cases in the release issue and verification record (see
+[VERIFICATION-v1.0.0.md](VERIFICATION-v1.0.0.md)). Use a disposable profile or
 device for destructive checks.
 
 - [ ] Run [unit tests, lint and device tests](../CONTRIBUTING.md#build-test-and-verification).

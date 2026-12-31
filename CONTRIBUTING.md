@@ -2,7 +2,7 @@
 
 Thanks for helping improve Geeb. Geeb is a free, offline Android wallet for looking up bank card details at checkout. All documentation, issues, and pull requests are in English.
 
-Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [GLOSSARY.md](GLOSSARY.md), and [docs/adr/0001-offline-only.md](docs/adr/0001-offline-only.md) before contributing.
+Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [GLOSSARY.md](GLOSSARY.md), [docs/adr/0001-offline-only.md](docs/adr/0001-offline-only.md), [docs/adr/0002-device-bound-access.md](docs/adr/0002-device-bound-access.md), and [docs/adr/0003-update-only-network-access.md](docs/adr/0003-update-only-network-access.md) before contributing.
 
 ## Prerequisites
 
@@ -73,7 +73,9 @@ For a signed release build, see [docs/RELEASE.md](docs/RELEASE.md) (requires you
 ./scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk
 ```
 
-`scripts/verify-apk.sh` fails the build check if forbidden permissions, backup enabled, or online/analytics SDK components appear in the APK. Never weaken this script to make a change pass.
+`scripts/verify-apk.sh` fails the build check if permissions fall outside the ADR-0002/ADR-0003 allowlist (including `ACCESS_WIFI_STATE` or Play Services), if `FileProvider` is exported, if backups or device-transfer exclusions are missing or weakened, or if forbidden analytics/networking SDK components appear in the APK. Never weaken this script to make a change pass.
+
+Run `python3 -m unittest scripts/test_release_metadata.py scripts/test_publish_release.py scripts/test_verify_apk.py` after editing release or APK-verification scripts.
 
 Run `python3 scripts/check-site.py` after editing the static landing page in `site/`. The check uses Python’s standard library and verifies local files and anchors, the expected outbound links, and local-only assets. For GitHub Pages, upload `site/` as the Pages artifact.
 

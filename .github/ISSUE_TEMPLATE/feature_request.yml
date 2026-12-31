@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Geeb is an offline wallet with no `INTERNET` permission, no analytics, no WebView, and no network libraries ([ADR-0001](../../docs/adr/0001-offline-only.md)). Proposals must respect those constraints and use Geeb's domain terms from [GLOSSARY.md](../../GLOSSARY.md).
+        Geeb's wallet works offline, with network access restricted solely to public HTTPS GitHub Releases checks and verified APK downloads ([ADR-0003](../../docs/adr/0003-update-only-network-access.md)). Proposals must keep analytics, WebView, cloud sync, and third-party networking libraries out of the app and use Geeb's domain terms from [GLOSSARY.md](../../GLOSSARY.md).
 
         **Use fictitious card data only** if you include examples. Never share real card numbers, expiry dates, CVVs, or cardholder names.
   - type: checkboxes
@@ -17,7 +17,7 @@ body:
       options:
         - label: I will use fictitious card data only (no real card, payment, or bank details) in examples and screenshots.
           required: true
-        - label: My proposal preserves the offline constraints (no INTERNET permission, no analytics, no WebView, no network libraries, backups disabled).
+        - label: My proposal preserves Geeb's privacy constraints (wallet works offline, network limited to ADR-0003 updates, no analytics, no WebView, no third-party network libraries, backups and device transfer disabled).
           required: true
   - type: textarea
     id: problem
@@ -36,8 +36,8 @@ body:
   - type: textarea
     id: offline-impact
     attributes:
-      label: How does this stay offline?
-      description: Explain how the feature works without network access, analytics, WebView, or backups, and note any trade-offs.
+      label: How does this respect offline wallet and privacy rules?
+      description: Explain how the feature works offline without analytics, WebView, backups, device transfer, or network access outside ADR-0003 updates, and note any trade-offs.
     validations:
       required: true
   - type: textarea

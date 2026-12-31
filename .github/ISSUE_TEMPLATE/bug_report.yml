@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Geeb is offline by design ([ADR-0001](../../docs/adr/0001-offline-only.md)), so please keep reports free of real payment details and do not request network permissions, analytics, WebView, or networking libraries.
+        Thanks for reporting a bug. Geeb's wallet works offline, with network access restricted solely to public HTTPS GitHub Releases updates ([ADR-0003](../../docs/adr/0003-update-only-network-access.md)). Please keep reports free of real payment details and do not request analytics, WebView, cloud sync, or third-party networking libraries.
 
         **Use fictitious card data only** in steps, logs, and screenshots. Never include real card numbers, expiry dates, CVVs, or cardholder names.
   - type: checkboxes
@@ -17,7 +17,7 @@ body:
       options:
         - label: I used fictitious card data only (no real card, payment, or bank details) in steps, logs, and screenshots.
           required: true
-        - label: This report preserves Geeb's offline constraints (no INTERNET permission, no analytics, no WebView, no network libraries, backups disabled).
+        - label: This report preserves Geeb's privacy constraints (wallet works offline, network limited to ADR-0003 updates, no analytics, no WebView, no third-party network libraries, backups and device transfer disabled).
           required: true
         - label: I searched existing issues and did not find a duplicate.
           required: false

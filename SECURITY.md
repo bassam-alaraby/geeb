@@ -4,9 +4,12 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Yes |
+| 1.0.x | Yes |
+| 0.1.x | No — upgrade in place to `1.0.0` |
 
-Security fixes are targeted at the latest `0.1.x` release.
+Security fixes are targeted at the latest `1.0.x` release. Owners on `0.1.0`
+must install the signed `1.0.0` APK **over the existing app** once;
+**uninstalling erases the wallet**.
 
 ## Reporting a vulnerability
 
@@ -17,7 +20,7 @@ Please report vulnerabilities **privately**, not in public issues:
 
 Include a description of the issue, affected version, and steps to reproduce using **fictitious card data only**.
 
-**Never send real card numbers, expiry dates, CVVs, cardholder names, bank credentials, or real payment data** in reports, attachments, logs, or screenshots. Geeb is an offline app and the maintainer does not want real payment details. Use fictitious data in every reproduction.
+**Never send real card numbers, expiry dates, CVVs, cardholder names, bank credentials, or real payment data** in reports, attachments, logs, or screenshots. Geeb's wallet works offline and the maintainer does not want real payment details. Use fictitious data in every reproduction.
 
 Please allow time for a response before disclosing publicly. Reports are reviewed and triaged privately.
 
@@ -37,4 +40,5 @@ for owner-confirmed updates through Android's package installer
 ([ADR-0003](docs/adr/0003-update-only-network-access.md)).
 
 All wallet features must work offline. Keep analytics, backends, WebViews,
-cloud sync, backups and device transfer disabled.
+cloud sync, backups and device transfer disabled, and keep the update
+`FileProvider` non-exported and scoped to staged APKs.
