@@ -35,11 +35,13 @@ class UpdatePreferencesStore(private val storageDir: File) {
         return try {
             decode(prefFile.readText(Charsets.UTF_8))
         } catch (_: IOException) {
-            UpdatePreferences()
+            FAIL_CLOSED_PREFERENCES
+        } catch (_: SecurityException) {
+            FAIL_CLOSED_PREFERENCES
         } catch (_: JsonParseException) {
-            UpdatePreferences()
+            FAIL_CLOSED_PREFERENCES
         } catch (_: IllegalArgumentException) {
-            UpdatePreferences()
+            FAIL_CLOSED_PREFERENCES
         }
     }
 
@@ -100,9 +102,15 @@ class UpdatePreferencesStore(private val storageDir: File) {
         if (schemaVersion != SCHEMA_VERSION) {
             throw IllegalArgumentException("Unsupported schemaVersion: $schemaVersion")
         }
-        val autoCheckEnabled = obj["autoCheckEnabled"] as? Boolean ?: true
-        val autoDownloadOnWifiEnabled = obj["autoDownloadOnWifiEnabled"] as? Boolean ?: false
-        val promptShown = obj["notificationPermissionPromptShown"] as? Boolean ?: false
+        val autoCheckEnabled = obj["autoCheckEnabled"] as? Boolean
+            ?: throw IllegalArgumentException("Invalid or missing autoCheckEnabled")
+        val autoDownloadOnWifiEnabled = obj["autoDownloadOnWifiEnabled"] as? Boolean
+            ?: throw IllegalArgumentException("Invalid or missing autoDownloadOnWifiEnabled")
+        val promptShown = when (val value = obj["notificationPermissionPromptShown"]) {
+            null -> false
+            is Boolean -> value
+            else -> throw IllegalArgumentException("Invalid notificationPermissionPromptShown")
+        }
         val lastNotifiedVersionCode = when (val value = obj["lastNotifiedVersionCode"]) {
             null -> null
             is Long -> value
@@ -177,5 +185,9 @@ class UpdatePreferencesStore(private val storageDir: File) {
     companion object {
         private const val PREF_FILE_NAME = "update_preferences.json"
         private const val SCHEMA_VERSION = 1L
+        private val FAIL_CLOSED_PREFERENCES = UpdatePreferences(
+            autoCheckEnabled = false,
+            autoDownloadOnWifiEnabled = false,
+        )
     }
 }

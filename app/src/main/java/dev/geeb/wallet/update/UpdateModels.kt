@@ -73,14 +73,27 @@ sealed interface UpdateUiState {
     data class Failed(val reason: UpdateFailureReason) : UpdateUiState
 }
 
+val UpdateUiState.activeRelease: ReleaseInfo?
+    get() = when (this) {
+        is UpdateUiState.UpdateAvailable -> release
+        is UpdateUiState.Downloading -> release
+        is UpdateUiState.DownloadFailed -> release
+        is UpdateUiState.ReadyToInstall -> release
+        UpdateUiState.Idle,
+        UpdateUiState.Checking,
+        is UpdateUiState.UpToDate,
+        is UpdateUiState.Failed,
+        -> null
+    }
+
 val UpdateUiState.hasAvailableUpdate: Boolean
-    get() = this is UpdateUiState.UpdateAvailable ||
-        this is UpdateUiState.Downloading ||
-        this is UpdateUiState.DownloadFailed ||
-        this is UpdateUiState.ReadyToInstall
+    get() = activeRelease != null
 
 fun interface ReleaseSource {
     suspend fun fetchLatestStableRelease(): ReleaseSourceResult
+
+    suspend fun fetchLatestStableRelease(abortSignal: DownloadAbortSignal?): ReleaseSourceResult =
+        fetchLatestStableRelease()
 }
 
 fun formatDownloadSize(sizeBytes: Long): String {

@@ -163,6 +163,9 @@ class MainActivity : FragmentActivity() {
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         loadOwnerFronts()
         handleUpdateNavigationIntent(intent)
+        lifecycleScope.launch {
+            updateController.reconcileWithInstalledVersion()
+        }
 
         setContent {
             val useDarkTheme = themeMode.isDark(isSystemInDarkTheme())
@@ -266,7 +269,15 @@ class MainActivity : FragmentActivity() {
                                 }
                             },
                             onInstallUpdate = {
-                                updateController.installUpdate()
+                                lifecycleScope.launch {
+                                    updateController.installUpdate(
+                                        canLaunch = {
+                                            lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                                                !isFinishing &&
+                                                !isDestroyed
+                                        },
+                                    )
+                                }
                             },
                             onAllowInstallSource = {
                                 updateController.openInstallPermissionSettings()
@@ -279,6 +290,8 @@ class MainActivity : FragmentActivity() {
                             onAutoDownloadOnWifiEnabledChange = { enabled ->
                                 updateController.setAutoDownloadOnWifiEnabled(enabled)
                             },
+                            preferencesSaveError = updateController.preferencesSaveError,
+                            isVerifyingInstall = updateController.isVerifyingInstall,
                             showNotificationRationale = showNotificationRationale,
                             onAllowNotifications = {
                                 updateController.markNotificationPermissionPromptShown()
@@ -318,6 +331,9 @@ class MainActivity : FragmentActivity() {
         revealController.onAppResumed()
         if (::updateController.isInitialized) {
             updateController.syncWithInstalledVersion()
+            lifecycleScope.launch {
+                updateController.reconcileWithInstalledVersion()
+            }
         }
     }
 

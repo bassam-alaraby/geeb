@@ -27,18 +27,21 @@ import dev.geeb.wallet.update.UpdateUiState
 import dev.geeb.wallet.update.WifiLossSubscription
 import dev.geeb.wallet.update.WifiNetworkSession
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicInteger
 
 class UpdateControllerTest {
 
@@ -800,5 +803,326 @@ class UpdateControllerTest {
         assertEquals(AutoCheckOutcome.UPDATE_AVAILABLE, workerCheck.await())
         uiCheck.await()
         assertEquals(UpdateUiState.UpdateAvailable(release3), controller.state)
+    }
+
+    @Test
+    fun prefWriteFailureOnOptOutCancelsWorkBlocksTrafficWithoutCrashAndSurfacesError() = runBlocking {
+        val prefsDir = tempFolder.newFolder("write-fail-prefs")
+        val prefsStore = UpdatePreferencesStore(prefsDir)
+        // Persist initial opt-in state.
+        prefsStore.update { it.copy(autoCheckEnabled = true, autoDownloadOnWifiEnabled = true) }
+
+        val checkCalls = AtomicInteger(0)
+        val checkStarted = CompletableDeferred<Unit>()
+        val checkAborted = AtomicBoolean(false)
+        val checkGate = CompletableDeferred<Unit>()
+        val release3 = release(3L, "1.1.0")
+        val scheduler = FakeScheduler()
+        val controller = UpdateController(
+            installedVersion = installed,
+            releaseSource = object : ReleaseSource {
+                override suspend fun fetchLatestStableRelease(): ReleaseSourceResult =
+                    error("Expected abort-aware release source call")
+
+                override suspend fun fetchLatestStableRelease(abortSignal: DownloadAbortSignal?): ReleaseSourceResult {
+                    checkCalls.incrementAndGet()
+                    abortSignal?.registerClosable {
+                        checkAborted.set(true)
+                        checkGate.complete(Unit)
+                    }
+                    checkStarted.complete(Unit)
+                    checkGate.await()
+                    if (abortSignal?.isAborted == true) {
+                        throw kotlinx.coroutines.CancellationException("Aborted by opt-out")
+                    }
+                    return ReleaseSourceResult.Found(release3)
+                }
+            },
+            preferencesStore = prefsStore,
+            scheduler = scheduler,
+            notifier = FakeNotifier(),
+            wifiMonitor = FakeWifiMonitor(connected = true),
+        )
+
+        // Force writeFileAtomically to throw IOException reliably by blocking temp file path with a non-empty dir.
+        val blocker = File(prefsDir, "update_preferences.json.tmp").apply {
+            mkdirs()
+            File(this, "keep").writeText("x")
+        }
+
+        val checkJob = async { controller.performAutomaticCheck() }
+        checkStarted.await()
+
+        // Disabling automatic checks must NOT throw even though disk write fails.
+        controller.setAutoCheckEnabled(false)
+        assertEquals(AutoCheckOutcome.SKIPPED_DISABLED, checkJob.await())
+        assertTrue("Active automatic check must be aborted on opt-out", checkAborted.get())
+        assertTrue(scheduler.allCancelledCount >= 1)
+        assertFalse(controller.preferences.autoCheckEnabled)
+        assertTrue("Write failure must be visible", controller.preferencesSaveError)
+
+        // Later automatic check must NOT resurrect stale on-disk opt-in.
+        assertEquals(AutoCheckOutcome.SKIPPED_DISABLED, controller.performAutomaticCheck())
+        assertEquals(1, checkCalls.get())
+
+        // Enabling automatic checks while disk write fails must NOT schedule unwanted traffic.
+        val scheduledBefore = scheduler.periodicScheduledCount
+        controller.setAutoCheckEnabled(true)
+        assertFalse(controller.preferences.autoCheckEnabled)
+        assertEquals(scheduledBefore, scheduler.periodicScheduledCount)
+        assertTrue(controller.preferencesSaveError)
+
+        // Once storage recovers, saving succeeds and clears the error flag.
+        blocker.deleteRecursively()
+        controller.setAutoCheckEnabled(false)
+        assertFalse(controller.preferencesSaveError)
+        assertFalse(prefsStore.load().autoCheckEnabled)
+    }
+
+    @Test
+    fun syncAndReconcilePreserveActiveDownloadsAndInstallerNotices() = runBlocking {
+        val prefsDir = tempFolder.newFolder("reconcile-prefs")
+        val storageDir = tempFolder.newFolder("reconcile-storage")
+        val payload = "verified-reconcile-apk".toByteArray()
+        val release3 = release(3L, "1.1.0", sizeBytes = payload.size.toLong(), sha = digest(payload))
+        val storage = UpdateStorage(storageDir)
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val installer = FakeInstaller(canInstall = false)
+        val prefsStore = UpdatePreferencesStore(prefsDir)
+
+        val controller = UpdateController(
+            installedVersion = installed,
+            releaseSource = ReleaseSource { ReleaseSourceResult.Found(release3) },
+            storage = storage,
+            apkDownloader = object : ApkDownloader {
+                override suspend fun download(
+                    release: ReleaseInfo,
+                    destination: File,
+                    onProgress: (Long, Long) -> Unit,
+                ): ApkDownloadResult {
+                    destination.writeBytes("partial-active".toByteArray())
+                    started.complete(Unit)
+                    gate.await()
+                    destination.writeBytes(payload)
+                    return ApkDownloadResult.Success(destination)
+                }
+            },
+            apkVerifier = ApkVerifier(installedIdentity) {
+                ApkArchiveInfo("dev.geeb.wallet", 3L, setOf(installedCert))
+            },
+            apkInstaller = installer,
+            preferencesStore = prefsStore,
+            scheduler = FakeScheduler(),
+            notifier = FakeNotifier(),
+            wifiMonitor = FakeWifiMonitor(connected = true),
+            ioDispatcher = Dispatchers.IO,
+        )
+
+        controller.checkForUpdates()
+        val downloadJob = async { controller.downloadUpdate() }
+        started.await()
+
+        val partialFile = storage.partialFileFor(release3)
+        assertTrue("Active partial file should exist mid-download", partialFile.isFile)
+
+        // Simulating onResume mid-download must NOT delete partial files or reset Downloading state.
+        controller.syncWithInstalledVersion()
+        assertTrue("syncWithInstalledVersion must not delete active partial file", partialFile.isFile)
+        assertTrue(controller.state is UpdateUiState.Downloading)
+
+        gate.complete(Unit)
+        downloadJob.await()
+        val ready = controller.state as UpdateUiState.ReadyToInstall
+
+        // Record INSTALL_PERMISSION_DENIED notice, then simulate onResume + reconcile.
+        controller.installUpdate()
+        assertEquals(UpdateFailureReason.INSTALL_PERMISSION_DENIED, (controller.state as UpdateUiState.ReadyToInstall).installNotice)
+        controller.syncWithInstalledVersion()
+        assertEquals(UpdateFailureReason.INSTALL_PERMISSION_DENIED, (controller.state as UpdateUiState.ReadyToInstall).installNotice)
+        controller.reconcileWithInstalledVersion()
+        assertEquals(UpdateFailureReason.INSTALL_PERMISSION_DENIED, (controller.state as UpdateUiState.ReadyToInstall).installNotice)
+
+        // Grant permission, launch installer, cancel -> notice must survive onResume + reconcile.
+        installer.canInstall = true
+        controller.onPermissionSettingsReturned()
+        controller.installUpdate()
+        controller.onInstallerReturned(cancelled = true)
+        assertEquals(UpdateFailureReason.INSTALL_CANCELLED, (controller.state as UpdateUiState.ReadyToInstall).installNotice)
+
+        controller.syncWithInstalledVersion()
+        assertEquals(UpdateFailureReason.INSTALL_CANCELLED, (controller.state as UpdateUiState.ReadyToInstall).installNotice)
+        controller.reconcileWithInstalledVersion()
+        assertEquals(UpdateFailureReason.INSTALL_CANCELLED, (controller.state as UpdateUiState.ReadyToInstall).installNotice)
+        assertEquals(ready.stagedFile, (controller.state as UpdateUiState.ReadyToInstall).stagedFile)
+
+        // Cold startup syncWithInstalledVersion must NOT verify synchronously on the caller thread.
+        val callerThread = Thread.currentThread()
+        val coldVerifyCalls = AtomicInteger(0)
+        val coldVerifyThread = AtomicReference<Thread?>(null)
+        val restarted = UpdateController(
+            installedVersion = installed,
+            releaseSource = ReleaseSource { ReleaseSourceResult.Found(release3) },
+            storage = UpdateStorage(storageDir),
+            apkVerifier = ApkVerifier(installedIdentity) {
+                coldVerifyCalls.incrementAndGet()
+                coldVerifyThread.set(Thread.currentThread())
+                ApkArchiveInfo("dev.geeb.wallet", 3L, setOf(installedCert))
+            },
+            preferencesStore = UpdatePreferencesStore(prefsDir),
+            scheduler = FakeScheduler(),
+            notifier = FakeNotifier(),
+            wifiMonitor = FakeWifiMonitor(connected = true),
+            ioDispatcher = Dispatchers.IO,
+        )
+        assertEquals("Cold init must not hash/parse staged APK synchronously", 0, coldVerifyCalls.get())
+        restarted.reconcileWithInstalledVersion()
+        assertEquals(1, coldVerifyCalls.get())
+        assertNotEquals("Staged APK verification must run off the caller thread", callerThread, coldVerifyThread.get())
+        assertTrue(restarted.state is UpdateUiState.ReadyToInstall)
+    }
+
+    @Test
+    fun installUpdateVerifiesOffThreadWithSingleFlightStaleStateAndLifecycleGuards() = runBlocking {
+        val payload = "guarded-install-apk".toByteArray()
+        val release3 = release(3L, "1.1.0", sizeBytes = payload.size.toLong(), sha = digest(payload))
+        val storage = UpdateStorage(tempFolder.newFolder("install-guards"))
+        val installer = FakeInstaller(canInstall = true)
+        val verifyCount = AtomicInteger(0)
+        val verifyStarted = CompletableDeferred<Unit>()
+        val verifyGate = CompletableDeferred<Unit>()
+        val verifyThread = AtomicReference<Thread?>(null)
+        var canLaunch = true
+
+        val controller = UpdateController(
+            installedVersion = installed,
+            releaseSource = ReleaseSource { ReleaseSourceResult.Found(release3) },
+            storage = storage,
+            apkDownloader = object : ApkDownloader {
+                override suspend fun download(
+                    release: ReleaseInfo,
+                    destination: File,
+                    onProgress: (Long, Long) -> Unit,
+                ): ApkDownloadResult {
+                    destination.writeBytes(payload)
+                    return ApkDownloadResult.Success(destination)
+                }
+            },
+            apkVerifier = ApkVerifier(installedIdentity) {
+                val n = verifyCount.incrementAndGet()
+                verifyThread.set(Thread.currentThread())
+                if (n >= 2) {
+                    verifyStarted.complete(Unit)
+                    runBlocking { verifyGate.await() }
+                }
+                ApkArchiveInfo("dev.geeb.wallet", 3L, setOf(installedCert))
+            },
+            apkInstaller = installer,
+            ioDispatcher = Dispatchers.IO,
+        )
+
+        controller.checkForUpdates()
+        controller.downloadUpdate()
+
+        // Single-flight: overlapping taps verify and launch only once.
+        val callerThread = Thread.currentThread()
+        val tap1 = async { controller.installUpdate(canLaunch = { canLaunch }) }
+        verifyStarted.await()
+        val tap2 = async { controller.installUpdate(canLaunch = { canLaunch }) }
+        kotlinx.coroutines.yield()
+        assertTrue(controller.isVerifyingInstall)
+        assertEquals(2, verifyCount.get())
+
+        verifyGate.complete(Unit)
+        tap1.await()
+        tap2.await()
+        assertFalse(controller.isVerifyingInstall)
+        assertNotEquals("installUpdate verification must run off the caller thread", callerThread, verifyThread.get())
+        assertEquals(1, installer.launchedFiles.size)
+
+        // Lifecycle guard: if owner leaves screen while verifying, installer must NOT launch.
+        val lifecycleVerifyCount = AtomicInteger(0)
+        val lifecycleStarted = CompletableDeferred<Unit>()
+        val lifecycleGate = CompletableDeferred<Unit>()
+        val lifecycleController = UpdateController(
+            installedVersion = installed,
+            releaseSource = ReleaseSource { ReleaseSourceResult.Found(release3) },
+            storage = UpdateStorage(tempFolder.newFolder("install-lifecycle")),
+            apkDownloader = object : ApkDownloader {
+                override suspend fun download(
+                    release: ReleaseInfo,
+                    destination: File,
+                    onProgress: (Long, Long) -> Unit,
+                ): ApkDownloadResult {
+                    destination.writeBytes(payload)
+                    return ApkDownloadResult.Success(destination)
+                }
+            },
+            apkVerifier = ApkVerifier(installedIdentity) {
+                if (lifecycleVerifyCount.incrementAndGet() >= 2) {
+                    lifecycleStarted.complete(Unit)
+                    runBlocking { lifecycleGate.await() }
+                }
+                ApkArchiveInfo("dev.geeb.wallet", 3L, setOf(installedCert))
+            },
+            apkInstaller = installer,
+            ioDispatcher = Dispatchers.IO,
+        )
+        lifecycleController.checkForUpdates()
+        lifecycleController.downloadUpdate()
+
+        canLaunch = true
+        val launchedBefore = installer.launchedFiles.size
+        val installWhileLeaving = async { lifecycleController.installUpdate(canLaunch = { canLaunch }) }
+        lifecycleStarted.await()
+        canLaunch = false
+        lifecycleGate.complete(Unit)
+        installWhileLeaving.await()
+        assertEquals("Installer must not launch after owner lifecycle became inactive", launchedBefore, installer.launchedFiles.size)
+
+        // Stale-state guard: if state changes (e.g. up-to-date check) while verifying, installer must NOT launch.
+        val staleVerifyCount = AtomicInteger(0)
+        val staleStarted = CompletableDeferred<Unit>()
+        val staleGate = CompletableDeferred<Unit>()
+        val responses = ArrayDeque(
+            listOf(
+                ReleaseSourceResult.Found(release3),
+                ReleaseSourceResult.Found(release(2L, "1.0.0")),
+            ),
+        )
+        val staleController = UpdateController(
+            installedVersion = installed,
+            releaseSource = ReleaseSource { responses.removeFirst() },
+            storage = UpdateStorage(tempFolder.newFolder("install-stale")),
+            apkDownloader = object : ApkDownloader {
+                override suspend fun download(
+                    release: ReleaseInfo,
+                    destination: File,
+                    onProgress: (Long, Long) -> Unit,
+                ): ApkDownloadResult {
+                    destination.writeBytes(payload)
+                    return ApkDownloadResult.Success(destination)
+                }
+            },
+            apkVerifier = ApkVerifier(installedIdentity) {
+                if (staleVerifyCount.incrementAndGet() >= 2) {
+                    staleStarted.complete(Unit)
+                    runBlocking { staleGate.await() }
+                }
+                ApkArchiveInfo("dev.geeb.wallet", 3L, setOf(installedCert))
+            },
+            apkInstaller = installer,
+            ioDispatcher = Dispatchers.IO,
+        )
+        staleController.checkForUpdates()
+        staleController.downloadUpdate()
+
+        val staleInstall = async { staleController.installUpdate(canLaunch = { true }) }
+        staleStarted.await()
+        staleController.checkForUpdates()
+        assertEquals(UpdateUiState.UpToDate(installed), staleController.state)
+        staleGate.complete(Unit)
+        staleInstall.await()
+        assertEquals("Installer must not launch for stale state", launchedBefore, installer.launchedFiles.size)
     }
 }

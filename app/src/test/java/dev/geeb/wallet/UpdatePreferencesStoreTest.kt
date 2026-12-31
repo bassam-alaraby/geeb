@@ -75,11 +75,48 @@ class UpdatePreferencesStoreTest {
     }
 
     @Test
-    fun fallsBackToSafeDefaultsWhenFileIsCorrupt() {
-        val dir = tempFolder.newFolder("prefs-corrupt")
-        File(dir, "update_preferences.json").writeText("{not valid json")
+    fun failsClosedWhenExistingPreferencesFileIsCorruptUnreadableOrInvalid() {
+        val corruptCases = mapOf(
+            "invalid-json" to "{not valid json",
+            "wrong-schema" to """{"schemaVersion":99,"autoCheckEnabled":true,"autoDownloadOnWifiEnabled":true}""",
+            "missing-auto-check" to """{"schemaVersion":1,"autoDownloadOnWifiEnabled":true}""",
+            "invalid-auto-check" to """{"schemaVersion":1,"autoCheckEnabled":"yes","autoDownloadOnWifiEnabled":false}""",
+            "invalid-auto-wifi" to """{"schemaVersion":1,"autoCheckEnabled":true,"autoDownloadOnWifiEnabled":"yes"}""",
+            "non-object" to """[]""",
+        )
+
+        for ((name, raw) in corruptCases) {
+            val dir = tempFolder.newFolder("prefs-corrupt-$name")
+            File(dir, "update_preferences.json").writeText(raw)
+            val loaded = UpdatePreferencesStore(dir).load()
+            assertFalse("Case $name must fail closed with autoCheckEnabled=false", loaded.autoCheckEnabled)
+            assertFalse("Case $name must fail closed with autoDownloadOnWifiEnabled=false", loaded.autoDownloadOnWifiEnabled)
+            assertFalse("Case $name must not enable effective Wi-Fi download", loaded.autoDownloadOnWifiEffective)
+        }
+
+        // Unreadable existing path (directory where file is expected) also fails closed.
+        val unreadableDir = tempFolder.newFolder("prefs-unreadable")
+        File(unreadableDir, "update_preferences.json").mkdir()
+        val unreadable = UpdatePreferencesStore(unreadableDir).load()
+        assertFalse(unreadable.autoCheckEnabled)
+        assertFalse(unreadable.autoDownloadOnWifiEnabled)
+        assertFalse(unreadable.autoDownloadOnWifiEffective)
+    }
+
+    @Test
+    fun updateAfterCorruptFileRecoversOnlyExplicitlyChangedField() {
+        val dir = tempFolder.newFolder("prefs-corrupt-recover")
+        File(dir, "update_preferences.json").writeText("{corrupt")
 
         val store = UpdatePreferencesStore(dir)
-        assertEquals(UpdatePreferences(), store.load())
+        val afterPrompt = store.update { it.copy(notificationPermissionPromptShown = true) }
+        assertFalse(afterPrompt.autoCheckEnabled)
+        assertFalse(afterPrompt.autoDownloadOnWifiEnabled)
+        assertTrue(afterPrompt.notificationPermissionPromptShown)
+
+        val reloaded = UpdatePreferencesStore(dir).load()
+        assertFalse(reloaded.autoCheckEnabled)
+        assertFalse(reloaded.autoDownloadOnWifiEnabled)
+        assertTrue(reloaded.notificationPermissionPromptShown)
     }
 }

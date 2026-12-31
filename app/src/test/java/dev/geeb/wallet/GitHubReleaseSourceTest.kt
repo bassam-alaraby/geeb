@@ -1,17 +1,20 @@
 package dev.geeb.wallet
 
+import dev.geeb.wallet.update.DownloadAbortSignal
 import dev.geeb.wallet.update.GitHubReleaseSource
 import dev.geeb.wallet.update.HttpGetResponse
 import dev.geeb.wallet.update.HttpTransport
 import dev.geeb.wallet.update.ReleaseMetadataParser
 import dev.geeb.wallet.update.ReleaseSourceResult
 import dev.geeb.wallet.update.UpdateFailureReason
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 class GitHubReleaseSourceTest {
 
@@ -139,5 +142,98 @@ class GitHubReleaseSourceTest {
             ReleaseSourceResult.Failure(UpdateFailureReason.INCOMPLETE),
             notFound.fetchLatestStableRelease(),
         )
+    }
+
+    @Test
+    fun abortingDuringFirstResponsePreventsSecondMetadataRequest() = runBlocking {
+        val requests = mutableListOf<String>()
+        val abortSignal = DownloadAbortSignal()
+        val transport = object : HttpTransport {
+            override fun get(url: String, headers: Map<String, String>, maxBytes: Int): HttpGetResponse =
+                error("Expected abort-aware transport overload")
+
+            override fun get(
+                url: String,
+                headers: Map<String, String>,
+                maxBytes: Int,
+                abortSignal: DownloadAbortSignal?,
+            ): HttpGetResponse {
+                requests += url
+                // Simulate owner disabling automatic checks while the first response arrives.
+                abortSignal?.abort()
+                return HttpGetResponse(200, emptyMap(), releasesJson)
+            }
+        }
+
+        var cancelled = false
+        try {
+            GitHubReleaseSource(transport).fetchLatestStableRelease(abortSignal)
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+
+        assertTrue("Expected CancellationException after opt-out abort", cancelled)
+        assertEquals(listOf(ReleaseMetadataParser.RELEASES_API_URL), requests)
+    }
+
+    @Test
+    fun abortingDuringRedirectPreventsFollowingRedirectAndPropagatesAbort() = runBlocking {
+        val requests = mutableListOf<String>()
+        val abortSignal = DownloadAbortSignal()
+        val disconnectCalls = AtomicInteger(0)
+        val transport = object : HttpTransport {
+            override fun get(url: String, headers: Map<String, String>, maxBytes: Int): HttpGetResponse =
+                error("Expected abort-aware transport overload")
+
+            override fun get(
+                url: String,
+                headers: Map<String, String>,
+                maxBytes: Int,
+                abortSignal: DownloadAbortSignal?,
+            ): HttpGetResponse {
+                requests += url
+                abortSignal?.registerClosable { disconnectCalls.incrementAndGet() }
+                if (url == ReleaseMetadataParser.RELEASES_API_URL) {
+                    abortSignal?.abort()
+                    return HttpGetResponse(
+                        statusCode = 302,
+                        headers = mapOf("Location" to "https://api.github.com/repositories/1/releases"),
+                        body = "",
+                    )
+                }
+                error("Must not follow redirect after abort: $url")
+            }
+        }
+
+        var cancelled = false
+        try {
+            GitHubReleaseSource(transport).fetchLatestStableRelease(abortSignal)
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+
+        assertTrue("Expected CancellationException when aborted on redirect", cancelled)
+        assertEquals(listOf(ReleaseMetadataParser.RELEASES_API_URL), requests)
+        assertEquals(1, disconnectCalls.get())
+    }
+
+    @Test
+    fun preAbortedSignalMakesZeroHttpRequests() = runBlocking {
+        var calls = 0
+        val abortSignal = DownloadAbortSignal().apply { abort() }
+        val transport = HttpTransport { _, _, _ ->
+            calls++
+            HttpGetResponse(200, emptyMap(), releasesJson)
+        }
+
+        var cancelled = false
+        try {
+            GitHubReleaseSource(transport).fetchLatestStableRelease(abortSignal)
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+
+        assertTrue("Expected CancellationException when already aborted", cancelled)
+        assertEquals(0, calls)
     }
 }

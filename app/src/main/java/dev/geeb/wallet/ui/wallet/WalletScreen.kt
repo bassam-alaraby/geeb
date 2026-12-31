@@ -253,6 +253,13 @@ fun WalletScreen(
         }
     }
 
+    LaunchedEffect(isDemoMode, inspection?.cardId, inspection?.isClosing, revealState.centeredCardId) {
+        val current = inspection ?: return@LaunchedEffect
+        if (!isDemoMode && !current.isClosing && revealState.centeredCardId != current.cardId) {
+            inspection = null
+        }
+    }
+
     LaunchedEffect(inspection?.cardId, inspection?.isClosing, reduceMotion) {
         val current = inspection ?: run {
             transition.snapTo(0f)

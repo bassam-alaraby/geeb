@@ -5,9 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -32,6 +35,7 @@ class UpdateController(
     private val scheduler: UpdateScheduler? = null,
     private val notifier: UpdateNotifier? = null,
     private val wifiMonitor: UnmeteredWifiMonitor? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     @Volatile
     private var activeInstaller: ApkInstaller? = apkInstaller
@@ -42,10 +46,20 @@ class UpdateController(
     var preferences by mutableStateOf(preferencesStore?.load() ?: UpdatePreferences())
         private set
 
+    var preferencesSaveError by mutableStateOf(false)
+        private set
+
+    var isVerifyingInstall by mutableStateOf(false)
+        private set
+
     private val lock = Any()
+    private var unsavedPreferences = false
+    private var inFlightReconcile = false
+
     private var inFlightCheck: CompletableDeferred<Unit>? = null
     private var inFlightCheckOrigin: WorkOrigin? = null
     private var inFlightCheckJob: Job? = null
+    private var inFlightCheckAbort: DownloadAbortSignal? = null
     private var manualCheckJoiners: Int = 0
 
     private var inFlightDownload: CompletableDeferred<Unit>? = null
@@ -70,12 +84,16 @@ class UpdateController(
     }
 
     /**
-     * Reconciles cached availability, notifications, staged APKs, and WorkManager scheduling
-     * with the currently installed package version and persisted owner preferences.
+     * Lightweight reconciliation safe to call on startup and resume without touching the main
+     * thread for APK hashing/parsing, deleting active partial downloads, or clearing installer
+     * notices.
      */
     fun syncWithInstalledVersion() {
-        storage?.cleanupSuperseded(installedVersion.versionCode)
-        val loaded = preferencesStore?.load() ?: preferences
+        val hasActiveDownload = synchronized(lock) { inFlightDownload != null }
+        if (!hasActiveDownload) {
+            storage?.cleanupSuperseded(installedVersion.versionCode)
+        }
+        val loaded = refreshPreferences()
         var updatedPrefs = loaded
         var clearedStale = false
 
@@ -98,27 +116,13 @@ class UpdateController(
         }
 
         if (clearedStale) {
-            preferencesStore?.save(updatedPrefs)
+            persistPreferences(updatedPrefs, allowMemoryFallback = true)
             notifier?.clearUpdateNotification()
             if (state.hasAvailableUpdate) {
                 state = UpdateUiState.Idle
             }
-        }
-        preferences = updatedPrefs
-
-        val validCached = updatedPrefs.availableRelease
-        if (validCached != null && validCached.versionCode > installedVersion.versionCode) {
-            val active = synchronized(lock) { inFlightCheck != null || inFlightDownload != null }
-            if (!active) {
-                val staged = storage?.findStagedFile(validCached.versionCode)
-                state = if (staged != null && apkVerifier != null &&
-                    apkVerifier.verify(staged, validCached) is ApkVerificationResult.Valid
-                ) {
-                    UpdateUiState.ReadyToInstall(validCached, staged)
-                } else {
-                    UpdateUiState.UpdateAvailable(validCached)
-                }
-            }
+        } else {
+            preferences = updatedPrefs
         }
 
         if (updatedPrefs.autoCheckEnabled) {
@@ -128,11 +132,98 @@ class UpdateController(
         }
     }
 
+    /**
+     * Full reconciliation that runs [syncWithInstalledVersion] and verifies any staged APK off
+     * the caller thread on [ioDispatcher], while preserving active transfers and installer notices.
+     */
+    suspend fun reconcileWithInstalledVersion() {
+        syncWithInstalledVersion()
+        val activeStorage = storage ?: return
+        val activeVerifier = apkVerifier ?: return
+
+        val candidate = synchronized(lock) {
+            if (inFlightCheck != null || inFlightDownload != null || inFlightReconcile || isVerifyingInstall) {
+                return
+            }
+            val cached = preferences.availableRelease ?: return
+            if (cached.versionCode <= installedVersion.versionCode) return
+            inFlightReconcile = true
+            cached
+        }
+
+        try {
+            val staged = activeStorage.findStagedFile(candidate.versionCode)
+            val verification = if (staged != null) {
+                withContext(ioDispatcher) {
+                    activeVerifier.verify(staged, candidate)
+                }
+            } else {
+                null
+            }
+
+            synchronized(lock) {
+                if (inFlightCheck != null || inFlightDownload != null || isVerifyingInstall) {
+                    return
+                }
+                val currentCached = preferences.availableRelease
+                if (currentCached?.versionCode != candidate.versionCode ||
+                    candidate.versionCode <= installedVersion.versionCode
+                ) {
+                    return
+                }
+                when (verification) {
+                    is ApkVerificationResult.Valid -> {
+                        val existingReady = state as? UpdateUiState.ReadyToInstall
+                        val preservedNotice = if (existingReady != null &&
+                            existingReady.release.versionCode == candidate.versionCode &&
+                            existingReady.stagedFile.canonicalPath == staged!!.canonicalPath
+                        ) {
+                            if (existingReady.installNotice == UpdateFailureReason.INSTALL_PERMISSION_DENIED &&
+                                activeInstaller?.canRequestPackageInstalls() == true
+                            ) {
+                                null
+                            } else {
+                                existingReady.installNotice
+                            }
+                        } else {
+                            null
+                        }
+                        state = UpdateUiState.ReadyToInstall(
+                            release = candidate,
+                            stagedFile = staged!!,
+                            installNotice = preservedNotice,
+                        )
+                    }
+                    is ApkVerificationResult.Invalid -> {
+                        staged?.delete()
+                        activeStorage.cleanupSuperseded(installedVersion.versionCode)
+                        state = UpdateUiState.UpdateAvailable(candidate)
+                    }
+                    null -> {
+                        val existingFailed = state as? UpdateUiState.DownloadFailed
+                        if (existingFailed == null || existingFailed.release.versionCode != candidate.versionCode) {
+                            state = UpdateUiState.UpdateAvailable(candidate)
+                        }
+                    }
+                }
+            }
+        } finally {
+            synchronized(lock) {
+                inFlightReconcile = false
+            }
+        }
+    }
+
     fun setAutoCheckEnabled(enabled: Boolean) {
-        val next = updatePreferences { it.copy(autoCheckEnabled = enabled) }
+        val result = updatePreferences(
+            allowMemoryFallback = !enabled,
+            transform = { it.copy(autoCheckEnabled = enabled) },
+        )
+        if (!result.applied) return
+        val next = result.preferences
         if (enabled) {
             scheduler?.schedulePeriodicChecks()
-            val candidate = next.availableRelease ?: currentAvailableRelease()
+            val candidate = next.availableRelease ?: state.activeRelease
             if (next.autoDownloadOnWifiEffective &&
                 candidate != null &&
                 candidate.versionCode > installedVersion.versionCode &&
@@ -142,14 +233,19 @@ class UpdateController(
             }
         } else {
             scheduler?.cancelAllAutomaticWork()
-            cancelInFlightAutomaticWork("Automatic update checks disabled")
+            cancelAutomaticWork(includeCheck = true, reason = "Automatic update checks disabled")
         }
     }
 
     fun setAutoDownloadOnWifiEnabled(enabled: Boolean) {
-        val next = updatePreferences { it.copy(autoDownloadOnWifiEnabled = enabled) }
+        val result = updatePreferences(
+            allowMemoryFallback = !enabled,
+            transform = { it.copy(autoDownloadOnWifiEnabled = enabled) },
+        )
+        if (!result.applied) return
+        val next = result.preferences
         if (enabled && next.autoCheckEnabled) {
-            val candidate = next.availableRelease ?: currentAvailableRelease()
+            val candidate = next.availableRelease ?: state.activeRelease
             if (candidate != null &&
                 candidate.versionCode > installedVersion.versionCode &&
                 state !is UpdateUiState.ReadyToInstall
@@ -158,13 +254,16 @@ class UpdateController(
             }
         } else {
             scheduler?.cancelAutoDownload()
-            cancelInFlightAutomaticDownload("Automatic Wi-Fi downloads disabled")
+            cancelAutomaticWork(includeCheck = false, reason = "Automatic Wi-Fi downloads disabled")
         }
     }
 
     fun markNotificationPermissionPromptShown() {
         if (!preferences.notificationPermissionPromptShown) {
-            updatePreferences { it.copy(notificationPermissionPromptShown = true) }
+            updatePreferences(
+                allowMemoryFallback = true,
+                transform = { it.copy(notificationPermissionPromptShown = true) },
+            )
         }
     }
 
@@ -184,6 +283,7 @@ class UpdateController(
 
         val existing: CompletableDeferred<Unit>?
         val owned: CompletableDeferred<Unit>?
+        val abortSignal = if (isAutomatic) DownloadAbortSignal() else null
         val previousState = state
         synchronized(lock) {
             if (inFlightDownload != null) {
@@ -200,6 +300,7 @@ class UpdateController(
                 val created = CompletableDeferred<Unit>()
                 inFlightCheck = created
                 inFlightCheckOrigin = if (isAutomatic) WorkOrigin.AUTOMATIC else WorkOrigin.MANUAL
+                inFlightCheckAbort = abortSignal
                 manualCheckJoiners = if (isAutomatic) 0 else 1
                 existing = null
                 owned = created
@@ -227,19 +328,29 @@ class UpdateController(
         try {
             coroutineScope {
                 val childJob = launch {
-                    result = releaseSource.fetchLatestStableRelease()
+                    result = try {
+                        releaseSource.fetchLatestStableRelease(abortSignal)
+                    } catch (_: CancellationException) {
+                        if (abortSignal?.isAborted == true) {
+                            cancelledByPolicy.set(true)
+                            null
+                        } else {
+                            throw CancellationException("Release check cancelled")
+                        }
+                    }
                 }
                 synchronized(lock) {
                     inFlightCheckJob = childJob
                     if (isAutomatic && !preferences.autoCheckEnabled && manualCheckJoiners == 0) {
                         cancelledByPolicy.set(true)
+                        abortSignal?.abort()
                         childJob.cancel(CancellationException("Automatic checks disabled"))
                     }
                 }
                 childJob.join()
             }
 
-            if (cancelledByPolicy.get()) {
+            if (cancelledByPolicy.get() || abortSignal?.isAborted == true) {
                 state = previousState
                 return AutoCheckOutcome.SKIPPED_DISABLED
             }
@@ -254,7 +365,7 @@ class UpdateController(
             return applyCheckResult(resolved, isAutomatic, previousState)
         } catch (e: CancellationException) {
             state = previousState
-            if (cancelledByPolicy.get()) {
+            if (cancelledByPolicy.get() || abortSignal?.isAborted == true) {
                 return AutoCheckOutcome.SKIPPED_DISABLED
             }
             throw e
@@ -263,13 +374,14 @@ class UpdateController(
                 inFlightCheck = null
                 inFlightCheckOrigin = null
                 inFlightCheckJob = null
+                inFlightCheckAbort = null
                 manualCheckJoiners = 0
             }
             owned!!.complete(Unit)
         }
     }
 
-    private fun applyCheckResult(
+    private suspend fun applyCheckResult(
         result: ReleaseSourceResult,
         isAutomatic: Boolean,
         previousState: UpdateUiState,
@@ -278,18 +390,22 @@ class UpdateController(
             val release = result.release
             if (release.versionCode > installedVersion.versionCode) {
                 val existingStaged = storage?.findStagedFile(release.versionCode)
-                if (existingStaged != null && apkVerifier != null &&
-                    apkVerifier.verify(existingStaged, release) is ApkVerificationResult.Valid
-                ) {
+                val isExistingValid = existingStaged != null && apkVerifier != null &&
+                    withContext(ioDispatcher) {
+                        apkVerifier.verify(existingStaged, release) is ApkVerificationResult.Valid
+                    }
+                if (isExistingValid) {
                     state = UpdateUiState.ReadyToInstall(release, existingStaged)
-                    updatePreferences { it.copy(availableRelease = release) }
+                    updatePreferences(allowMemoryFallback = true) { it.copy(availableRelease = release) }
                     if (isAutomatic) {
                         notifyIfNeeded(release, UpdateNotificationStage.READY)
                     }
                 } else {
                     storage?.cleanupSuperseded(release.versionCode)
                     state = UpdateUiState.UpdateAvailable(release)
-                    val prefs = updatePreferences { it.copy(availableRelease = release) }
+                    val prefs = updatePreferences(allowMemoryFallback = true) {
+                        it.copy(availableRelease = release)
+                    }.preferences
                     if (isAutomatic) {
                         notifyIfNeeded(release, UpdateNotificationStage.AVAILABLE)
                         if (prefs.autoDownloadOnWifiEffective) {
@@ -300,7 +416,7 @@ class UpdateController(
                 AutoCheckOutcome.UPDATE_AVAILABLE
             } else {
                 storage?.cleanupAll()
-                updatePreferences {
+                updatePreferences(allowMemoryFallback = true) {
                     it.copy(
                         availableRelease = null,
                         lastNotifiedVersionCode = null,
@@ -344,6 +460,32 @@ class UpdateController(
                 ?: return AutoDownloadOutcome.WIFI_UNAVAILABLE
         }
 
+        if (isAutomatic) {
+            val preCandidate = when (val current = state) {
+                is UpdateUiState.UpdateAvailable -> current.release
+                is UpdateUiState.DownloadFailed -> current.release
+                is UpdateUiState.ReadyToInstall -> return AutoDownloadOutcome.READY_TO_INSTALL
+                else -> refreshPreferences().availableRelease
+            }
+            if (preCandidate != null && preCandidate.versionCode > installedVersion.versionCode) {
+                val alreadyStaged = activeStorage.findStagedFile(preCandidate.versionCode)
+                if (alreadyStaged != null) {
+                    val isValid = withContext(ioDispatcher) {
+                        activeVerifier.verify(alreadyStaged, preCandidate) is ApkVerificationResult.Valid
+                    }
+                    if (isValid) {
+                        synchronized(lock) {
+                            if (inFlightDownload == null && inFlightCheck == null) {
+                                state = UpdateUiState.ReadyToInstall(preCandidate, alreadyStaged)
+                            }
+                        }
+                        notifyIfNeeded(preCandidate, UpdateNotificationStage.READY)
+                        return AutoDownloadOutcome.READY_TO_INSTALL
+                    }
+                }
+            }
+        }
+
         val release: ReleaseInfo
         val existing: CompletableDeferred<Unit>?
         val owned: CompletableDeferred<Unit>?
@@ -351,7 +493,7 @@ class UpdateController(
         synchronized(lock) {
             val active = inFlightDownload
             if (active != null) {
-                val activeRelease = currentAvailableRelease()
+                val activeRelease = state.activeRelease
                     ?: return AutoDownloadOutcome.SKIPPED_BUSY
                 if (inFlightDownloadVersion == activeRelease.versionCode) {
                     release = activeRelease
@@ -380,14 +522,6 @@ class UpdateController(
                 }
                 if (candidate == null || candidate.versionCode <= installedVersion.versionCode) {
                     return AutoDownloadOutcome.NO_UPDATE
-                }
-                val alreadyStaged = activeStorage.findStagedFile(candidate.versionCode)
-                if (isAutomatic && alreadyStaged != null &&
-                    activeVerifier.verify(alreadyStaged, candidate) is ApkVerificationResult.Valid
-                ) {
-                    state = UpdateUiState.ReadyToInstall(candidate, alreadyStaged)
-                    notifyIfNeeded(candidate, UpdateNotificationStage.READY)
-                    return AutoDownloadOutcome.READY_TO_INSTALL
                 }
                 release = candidate
                 val created = CompletableDeferred<Unit>()
@@ -557,7 +691,10 @@ class UpdateController(
                 }
             }
 
-            when (val verification = activeVerifier.verify(partialFile, release)) {
+            val verification = withContext(ioDispatcher) {
+                activeVerifier.verify(partialFile, release)
+            }
+            when (verification) {
                 is ApkVerificationResult.Invalid -> {
                     partialFile.delete()
                     activeStorage.clearPartials()
@@ -580,7 +717,9 @@ class UpdateController(
                         return AutoDownloadOutcome.FAILED
                     }
                     state = UpdateUiState.ReadyToInstall(release, stagedFile)
-                    val prefs = updatePreferences { it.copy(availableRelease = release) }
+                    val prefs = updatePreferences(allowMemoryFallback = true) {
+                        it.copy(availableRelease = release)
+                    }.preferences
                     if (isAutomatic) {
                         notifyIfNeeded(release, UpdateNotificationStage.READY)
                     } else if (prefs.lastNotifiedVersionCode == release.versionCode) {
@@ -588,7 +727,7 @@ class UpdateController(
                         notifyIfNeeded(release, UpdateNotificationStage.READY)
                     } else {
                         // Record READY quietly so later background checks do not alert again.
-                        updatePreferences {
+                        updatePreferences(allowMemoryFallback = true) {
                             it.copy(
                                 lastNotifiedVersionCode = release.versionCode,
                                 lastNotifiedStage = UpdateNotificationStage.READY,
@@ -622,33 +761,71 @@ class UpdateController(
         }
     }
 
-    fun installUpdate() {
-        val active = activeInstaller ?: return
-        val activeVerifier = apkVerifier ?: return
-        val ready = state as? UpdateUiState.ReadyToInstall ?: return
-
-        val verification = activeVerifier.verify(ready.stagedFile, ready.release)
-        if (verification is ApkVerificationResult.Invalid) {
-            ready.stagedFile.delete()
-            storage?.cleanupAll()
-            state = UpdateUiState.DownloadFailed(ready.release, verification.reason)
-            return
+    /**
+     * Re-verifies the staged APK off the caller thread with single-flight, stale-state, and
+     * owner-lifecycle guards before launching Android's package installer.
+     */
+    suspend fun installUpdate(canLaunch: () -> Boolean = { true }) {
+        val capturedInstaller: ApkInstaller
+        val activeVerifier: ApkVerifier
+        val ready: UpdateUiState.ReadyToInstall
+        synchronized(lock) {
+            if (isVerifyingInstall) return
+            capturedInstaller = activeInstaller ?: return
+            activeVerifier = apkVerifier ?: return
+            ready = state as? UpdateUiState.ReadyToInstall ?: return
+            isVerifyingInstall = true
         }
 
-        if (!active.canRequestPackageInstalls()) {
-            state = ready.copy(installNotice = UpdateFailureReason.INSTALL_PERMISSION_DENIED)
-            return
-        }
+        try {
+            val expectedPath = ready.stagedFile.canonicalPath
+            val verification = withContext(ioDispatcher) {
+                activeVerifier.verify(ready.stagedFile, ready.release)
+            }
 
-        when (active.launchInstaller(ready.stagedFile)) {
-            InstallLaunchResult.LAUNCHED -> {
-                state = ready.copy(installNotice = null)
+            val currentReady = synchronized(lock) {
+                val current = state as? UpdateUiState.ReadyToInstall ?: return
+                if (current.release.versionCode != ready.release.versionCode ||
+                    current.stagedFile.canonicalPath != expectedPath
+                ) {
+                    return
+                }
+                current
             }
-            InstallLaunchResult.PERMISSION_REQUIRED -> {
-                state = ready.copy(installNotice = UpdateFailureReason.INSTALL_PERMISSION_DENIED)
+
+            if (verification is ApkVerificationResult.Invalid) {
+                val hasActiveDownload = synchronized(lock) { inFlightDownload != null }
+                currentReady.stagedFile.delete()
+                if (!hasActiveDownload) {
+                    storage?.cleanupAll()
+                }
+                state = UpdateUiState.DownloadFailed(currentReady.release, verification.reason)
+                return
             }
-            InstallLaunchResult.FAILED -> {
-                state = ready.copy(installNotice = UpdateFailureReason.INSTALL_FAILED)
+
+            if (activeInstaller !== capturedInstaller || !canLaunch()) {
+                return
+            }
+
+            if (!capturedInstaller.canRequestPackageInstalls()) {
+                state = currentReady.copy(installNotice = UpdateFailureReason.INSTALL_PERMISSION_DENIED)
+                return
+            }
+
+            when (capturedInstaller.launchInstaller(currentReady.stagedFile)) {
+                InstallLaunchResult.LAUNCHED -> {
+                    state = currentReady.copy(installNotice = null)
+                }
+                InstallLaunchResult.PERMISSION_REQUIRED -> {
+                    state = currentReady.copy(installNotice = UpdateFailureReason.INSTALL_PERMISSION_DENIED)
+                }
+                InstallLaunchResult.FAILED -> {
+                    state = currentReady.copy(installNotice = UpdateFailureReason.INSTALL_FAILED)
+                }
+            }
+        } finally {
+            synchronized(lock) {
+                isVerifyingInstall = false
             }
         }
     }
@@ -684,12 +861,15 @@ class UpdateController(
         }
     }
 
-    private fun cancelInFlightAutomaticWork(reason: String) {
-        val checkToCancel: Job?
+    private fun cancelAutomaticWork(includeCheck: Boolean, reason: String) {
+        val checkToCancel: Pair<DownloadAbortSignal?, Job?>?
         val downloadToCancel: Pair<DownloadAbortSignal?, Job?>?
         synchronized(lock) {
-            checkToCancel = if (inFlightCheckOrigin == WorkOrigin.AUTOMATIC && manualCheckJoiners == 0) {
-                inFlightCheckJob
+            checkToCancel = if (includeCheck &&
+                inFlightCheckOrigin == WorkOrigin.AUTOMATIC &&
+                manualCheckJoiners == 0
+            ) {
+                inFlightCheckAbort to inFlightCheckJob
             } else {
                 null
             }
@@ -699,19 +879,8 @@ class UpdateController(
                 null
             }
         }
-        checkToCancel?.cancel(CancellationException(reason))
-        downloadToCancel?.first?.abort()
-        downloadToCancel?.second?.cancel(CancellationException(reason))
-    }
-
-    private fun cancelInFlightAutomaticDownload(reason: String) {
-        val downloadToCancel = synchronized(lock) {
-            if (inFlightDownloadOrigin == WorkOrigin.AUTOMATIC && manualDownloadJoiners == 0) {
-                inFlightDownloadAbort to inFlightDownloadJob
-            } else {
-                null
-            }
-        }
+        checkToCancel?.first?.abort()
+        checkToCancel?.second?.cancel(CancellationException(reason))
         downloadToCancel?.first?.abort()
         downloadToCancel?.second?.cancel(CancellationException(reason))
     }
@@ -736,7 +905,7 @@ class UpdateController(
         if (alreadyNotifiedAtSameOrHigherStage) return
 
         notifier?.showUpdateNotification(release, stage)
-        updatePreferences {
+        updatePreferences(allowMemoryFallback = true) {
             it.copy(
                 lastNotifiedVersionCode = release.versionCode,
                 lastNotifiedStage = stage,
@@ -744,25 +913,61 @@ class UpdateController(
         }
     }
 
+    private data class PreferenceUpdateResult(
+        val preferences: UpdatePreferences,
+        val applied: Boolean,
+    )
+
     private fun refreshPreferences(): UpdatePreferences {
         val store = preferencesStore ?: return preferences
+        synchronized(lock) {
+            if (unsavedPreferences) return preferences
+        }
         val loaded = store.load()
         preferences = loaded
         return loaded
     }
 
-    private fun updatePreferences(transform: (UpdatePreferences) -> UpdatePreferences): UpdatePreferences {
-        val next = preferencesStore?.update(transform) ?: transform(preferences)
-        preferences = next
-        return next
+    private fun persistPreferences(
+        next: UpdatePreferences,
+        allowMemoryFallback: Boolean,
+    ): Boolean {
+        val store = preferencesStore
+        if (store == null) {
+            preferences = next
+            preferencesSaveError = false
+            return true
+        }
+        return try {
+            store.save(next)
+            synchronized(lock) {
+                unsavedPreferences = false
+            }
+            preferences = next
+            preferencesSaveError = false
+            true
+        } catch (_: IOException) {
+            preferencesSaveError = true
+            if (allowMemoryFallback) {
+                synchronized(lock) {
+                    unsavedPreferences = true
+                }
+                preferences = next
+                true
+            } else {
+                false
+            }
+        }
     }
 
-    private fun currentAvailableRelease(): ReleaseInfo? = when (val current = state) {
-        is UpdateUiState.UpdateAvailable -> current.release
-        is UpdateUiState.Downloading -> current.release
-        is UpdateUiState.DownloadFailed -> current.release
-        is UpdateUiState.ReadyToInstall -> current.release
-        else -> null
+    private fun updatePreferences(
+        allowMemoryFallback: Boolean,
+        transform: (UpdatePreferences) -> UpdatePreferences,
+    ): PreferenceUpdateResult {
+        val base = refreshPreferences()
+        val next = transform(base)
+        val applied = persistPreferences(next, allowMemoryFallback = allowMemoryFallback)
+        return PreferenceUpdateResult(preferences = preferences, applied = applied)
     }
 
     private fun outcomeFromCurrentState(): AutoCheckOutcome = when {

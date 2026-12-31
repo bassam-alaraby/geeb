@@ -30,6 +30,14 @@ fun interface HttpStreamTransport {
         headers: Map<String, String>,
         wifiSession: WifiNetworkSession?,
     ): HttpStreamResponse = openStream(url, headers)
+
+    @Throws(IOException::class)
+    fun openStream(
+        url: String,
+        headers: Map<String, String>,
+        wifiSession: WifiNetworkSession?,
+        abortSignal: DownloadAbortSignal?,
+    ): HttpStreamResponse = openStream(url, headers, wifiSession)
 }
 
 fun interface StorageSpaceChecker {
@@ -65,37 +73,42 @@ class HttpsUrlConnectionStreamTransport(
     private val readTimeoutMs: Int = 30_000,
 ) : HttpStreamTransport {
     override fun openStream(url: String, headers: Map<String, String>): HttpStreamResponse =
-        openStream(url, headers, wifiSession = null)
+        openStream(url, headers, wifiSession = null, abortSignal = null)
 
     override fun openStream(
         url: String,
         headers: Map<String, String>,
         wifiSession: WifiNetworkSession?,
+    ): HttpStreamResponse = openStream(url, headers, wifiSession = wifiSession, abortSignal = null)
+
+    override fun openStream(
+        url: String,
+        headers: Map<String, String>,
+        wifiSession: WifiNetworkSession?,
+        abortSignal: DownloadAbortSignal?,
     ): HttpStreamResponse {
+        if (abortSignal?.isAborted == true) {
+            throw CancellationException("Download aborted")
+        }
         val parsedUrl = URL(url)
         val rawConnection = if (wifiSession != null) {
             wifiSession.openHttpsConnection(parsedUrl)
         } else {
             parsedUrl.openConnection() as HttpsURLConnection
         }
-        val connection = rawConnection.apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = false
-            useCaches = false
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            for ((name, value) in headers) {
-                setRequestProperty(name, value)
-            }
-        }
+        val connection = GitHubHttpsPolicy.configureHttpsGet(
+            connection = rawConnection,
+            headers = headers,
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
+        )
+        abortSignal?.registerClosable { connection.disconnect() }
         return try {
-            val status = connection.responseCode
-            val responseHeaders = LinkedHashMap<String, String>()
-            for ((key, values) in connection.headerFields) {
-                if (key != null && !values.isNullOrEmpty()) {
-                    responseHeaders[key.lowercase(Locale.US)] = values.first()
-                }
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Download aborted")
             }
+            val status = connection.responseCode
+            val responseHeaders = GitHubHttpsPolicy.normalizeResponseHeaders(connection.headerFields)
             val length = connection.contentLengthLong
             val stream = if (status in 200..299) connection.inputStream else null
             HttpStreamResponse(
@@ -106,6 +119,14 @@ class HttpsUrlConnectionStreamTransport(
                 close = { connection.disconnect() },
             )
         } catch (e: IOException) {
+            abortSignal?.clearClosable()
+            connection.disconnect()
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Download aborted", e)
+            }
+            throw e
+        } catch (e: Throwable) {
+            abortSignal?.clearClosable()
             connection.disconnect()
             throw e
         }
@@ -143,7 +164,8 @@ class GitHubApkDownloader(
         abortSignal: DownloadAbortSignal?,
         onProgress: (bytesDownloaded: Long, totalBytes: Long) -> Unit,
     ): ApkDownloadResult = withContext(Dispatchers.IO) {
-        fun checkNotAborted() {
+        suspend fun checkNotAborted() {
+            coroutineContext.ensureActive()
             if (abortSignal?.isAborted == true || wifiSession?.isValid() == false) {
                 throw CancellationException("Download aborted")
             }
@@ -184,7 +206,7 @@ class GitHubApkDownloader(
                 }
                 val res = try {
                     if (wifiSession != null) {
-                        transport.openStream(currentUrl, headers, wifiSession)
+                        transport.openStream(currentUrl, headers, wifiSession, abortSignal)
                     } else {
                         transport.openStream(currentUrl, headers)
                     }
@@ -200,7 +222,9 @@ class GitHubApkDownloader(
                         break
                     }
                     301, 302, 303, 307, 308 -> {
+                        abortSignal?.clearClosable()
                         res.close()
+                        checkNotAborted()
                         val nextUrl = GitHubHttpsPolicy.resolveRedirect(currentUrl, res.headers)
                         if (nextUrl == null) {
                             destination.delete()
@@ -209,6 +233,7 @@ class GitHubApkDownloader(
                         currentUrl = nextUrl
                     }
                     else -> {
+                        abortSignal?.clearClosable()
                         res.close()
                         destination.delete()
                         return@withContext ApkDownloadResult.Failure(

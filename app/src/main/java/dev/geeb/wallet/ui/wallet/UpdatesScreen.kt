@@ -52,6 +52,7 @@ import dev.geeb.wallet.update.AppVersion
 import dev.geeb.wallet.update.ReleaseInfo
 import dev.geeb.wallet.update.UpdateFailureReason
 import dev.geeb.wallet.update.UpdateUiState
+import dev.geeb.wallet.update.activeRelease
 import dev.geeb.wallet.update.formatDownloadSize
 import dev.geeb.wallet.update.hasAvailableUpdate
 
@@ -148,6 +149,8 @@ fun UpdatesScreen(
     autoDownloadOnWifiEnabled: Boolean = false,
     onAutoCheckEnabledChange: ((Boolean) -> Unit)? = null,
     onAutoDownloadOnWifiEnabledChange: ((Boolean) -> Unit)? = null,
+    preferencesSaveError: Boolean = false,
+    isVerifyingInstall: Boolean = false,
     showNotificationRationale: Boolean = false,
     onAllowNotifications: (() -> Unit)? = null,
     onDismissNotificationRationale: (() -> Unit)? = null,
@@ -263,7 +266,7 @@ fun UpdatesScreen(
                     )
                 }
 
-                val activeRelease = updateState.activeRelease()
+                val activeRelease = updateState.activeRelease
                 if (activeRelease != null) {
                     ReleaseDetailsCard(
                         release = activeRelease,
@@ -372,6 +375,7 @@ fun UpdatesScreen(
                             }
                             TextButton(
                                 onClick = onInstallUpdate,
+                                enabled = !isVerifyingInstall,
                                 modifier = Modifier.testTag("updates_install_button"),
                             ) {
                                 Text(text = stringResource(R.string.updates_action_install))
@@ -379,6 +383,7 @@ fun UpdatesScreen(
                         } else {
                             Button(
                                 onClick = onInstallUpdate,
+                                enabled = !isVerifyingInstall,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -387,6 +392,14 @@ fun UpdatesScreen(
                                     .fillMaxWidth()
                                     .testTag("updates_install_button"),
                             ) {
+                                if (isVerifyingInstall) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .padding(end = 4.dp),
+                                    )
+                                }
                                 Text(text = stringResource(R.string.updates_action_install))
                             }
                         }
@@ -444,6 +457,18 @@ fun UpdatesScreen(
                                 onCheckedChange = { onAutoDownloadOnWifiEnabledChange?.invoke(it) },
                             )
                         }
+                    }
+                    if (preferencesSaveError) {
+                        Text(
+                            text = stringResource(R.string.updates_error_preferences_save),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .testTag("updates_preferences_save_error"),
+                        )
                     }
                 }
 
@@ -654,18 +679,6 @@ private fun ReleaseDetailsCard(
             }
         }
     }
-}
-
-private fun UpdateUiState.activeRelease(): ReleaseInfo? = when (this) {
-    is UpdateUiState.UpdateAvailable -> release
-    is UpdateUiState.Downloading -> release
-    is UpdateUiState.DownloadFailed -> release
-    is UpdateUiState.ReadyToInstall -> release
-    UpdateUiState.Idle,
-    UpdateUiState.Checking,
-    is UpdateUiState.UpToDate,
-    is UpdateUiState.Failed,
-    -> null
 }
 
 private fun UpdateFailureReason.messageRes(): Int = when (this) {

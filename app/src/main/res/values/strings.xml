@@ -239,6 +239,7 @@
     <string name="updates_error_install_permission">Allow installing updates from Geeb, then tap Install update.</string>
     <string name="updates_error_install_cancelled">Installation was cancelled. You can install when ready.</string>
     <string name="updates_error_install_failed">Could not open the Android installer. Try again.</string>
+    <string name="updates_error_preferences_save">Could not save update preferences. Free up storage and try again.</string>
     <string name="updates_privacy_note">Checks public GitHub Releases over HTTPS with no wallet data or identifiers.</string>
     <string name="updates_auto_check_title">Automatic checks</string>
     <string name="updates_auto_check_subtitle">Roughly daily when connected</string>

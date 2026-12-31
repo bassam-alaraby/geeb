@@ -28,6 +28,7 @@ import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.demo.DemoCards
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardNetwork
+import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.ui.theme.GeebTheme
 import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
@@ -408,7 +409,7 @@ class WalletUpdatesTest {
                         updateState = controller.state,
                         onCheckForUpdates = { scope.launch { controller.checkForUpdates() } },
                         onDownloadUpdate = { scope.launch { controller.downloadUpdate() } },
-                        onInstallUpdate = { controller.installUpdate() },
+                        onInstallUpdate = { scope.launch { controller.installUpdate() } },
                         onAllowInstallSource = { controller.openInstallPermissionSettings() },
                         onClose = {},
                     )
@@ -565,5 +566,65 @@ class WalletUpdatesTest {
         } finally {
             tempRoot.deleteRecursively()
         }
+    }
+
+    @Test
+    fun notificationNavigationResetsCenteredInspectionSoFlipCardWorksOnReturn() {
+        val revealController = RevealSessionController()
+        val cards = listOf(
+            CardFront("u1", "Fictitious Travel", CardNetwork.VISA, 0xFF1E3A5FL, cardholderName = "Nadia Mansour"),
+        )
+        val flipGenerations = mutableListOf<Long?>()
+        var isUpdatesOpen by mutableStateOf(false)
+
+        composeRule.setContent {
+            GeebTheme {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    WalletScreen(
+                        ownerCards = cards,
+                        demoCards = DemoCards.entries,
+                        revealController = revealController,
+                        onRequestFlipCard = { card ->
+                            flipGenerations += revealController.beginAuthentication(card.id)
+                        },
+                        onRenameTag = { _, _ -> RenameTagResult.NotFound },
+                        onDeleteTag = { false },
+                        onOpenUpdates = { isUpdatesOpen = true },
+                    )
+                    if (isUpdatesOpen) {
+                        UpdatesScreen(
+                            installedVersion = installed,
+                            updateState = dev.geeb.wallet.update.UpdateUiState.Idle,
+                            onCheckForUpdates = {},
+                            onClose = { isUpdatesOpen = false },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Open card into centered inspection, then simulate notification deep-link into Updates.
+        composeRule.onNodeWithTag("card_front_u1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            revealController.closeCard()
+            isUpdatesOpen = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("updates_screen").assertIsDisplayed()
+
+        // Returning from Updates must not leave a stale centered card whose Flip action is rejected.
+        composeRule.onNodeWithTag("updates_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("flip_card_button").assertCountEquals(0)
+
+        // Re-opening the card allows Flip Card authentication cleanly.
+        composeRule.onNodeWithTag("card_front_u1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("flip_card_button").assertIsDisplayed().performClick()
+        assertEquals(1, flipGenerations.size)
+        assertTrue("Flip Card authentication generation must be non-null", flipGenerations.single() != null)
     }
 }

@@ -1,6 +1,8 @@
 package dev.geeb.wallet.update
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -8,6 +10,7 @@ import java.net.URI
 import java.net.URL
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
+import kotlin.coroutines.coroutineContext
 
 data class HttpGetResponse(
     val statusCode: Int,
@@ -18,6 +21,14 @@ data class HttpGetResponse(
 fun interface HttpTransport {
     @Throws(IOException::class)
     fun get(url: String, headers: Map<String, String>, maxBytes: Int): HttpGetResponse
+
+    @Throws(IOException::class)
+    fun get(
+        url: String,
+        headers: Map<String, String>,
+        maxBytes: Int,
+        abortSignal: DownloadAbortSignal?,
+    ): HttpGetResponse = get(url, headers, maxBytes)
 }
 
 /**
@@ -27,43 +38,65 @@ class HttpsUrlConnectionTransport(
     private val connectTimeoutMs: Int = 10_000,
     private val readTimeoutMs: Int = 10_000,
 ) : HttpTransport {
-    override fun get(url: String, headers: Map<String, String>, maxBytes: Int): HttpGetResponse {
-        val connection = (URL(url).openConnection() as HttpsURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = false
-            useCaches = false
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            for ((name, value) in headers) {
-                setRequestProperty(name, value)
-            }
+    override fun get(url: String, headers: Map<String, String>, maxBytes: Int): HttpGetResponse =
+        get(url, headers, maxBytes, abortSignal = null)
+
+    override fun get(
+        url: String,
+        headers: Map<String, String>,
+        maxBytes: Int,
+        abortSignal: DownloadAbortSignal?,
+    ): HttpGetResponse {
+        if (abortSignal?.isAborted == true) {
+            throw CancellationException("Request aborted")
         }
+        val connection = GitHubHttpsPolicy.configureHttpsGet(
+            connection = URL(url).openConnection() as HttpsURLConnection,
+            headers = headers,
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs,
+        )
+        abortSignal?.registerClosable { connection.disconnect() }
         return try {
-            val status = connection.responseCode
-            val responseHeaders = LinkedHashMap<String, String>()
-            for ((key, values) in connection.headerFields) {
-                if (key != null && !values.isNullOrEmpty()) {
-                    responseHeaders[key.lowercase(Locale.US)] = values.first()
-                }
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Request aborted")
             }
+            val status = connection.responseCode
+            val responseHeaders = GitHubHttpsPolicy.normalizeResponseHeaders(connection.headerFields)
             val body = if (status in 200..299) {
-                connection.inputStream.use { input -> readBoundedUtf8(input, maxBytes) }
+                connection.inputStream.use { input -> readBoundedUtf8(input, maxBytes, abortSignal) }
             } else {
                 ""
             }
             HttpGetResponse(statusCode = status, headers = responseHeaders, body = body)
+        } catch (e: IOException) {
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Request aborted", e)
+            }
+            throw e
         } finally {
+            abortSignal?.clearClosable()
             connection.disconnect()
         }
     }
 
-    private fun readBoundedUtf8(stream: java.io.InputStream, maxBytes: Int): String {
+    private fun readBoundedUtf8(
+        stream: java.io.InputStream,
+        maxBytes: Int,
+        abortSignal: DownloadAbortSignal?,
+    ): String {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(4096)
         var total = 0
         while (true) {
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Request aborted")
+            }
             val read = stream.read(buffer)
             if (read == -1) break
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Request aborted")
+            }
             total += read
             if (total > maxBytes) {
                 throw IOException("Response exceeded $maxBytes bytes")
@@ -85,6 +118,32 @@ internal object GitHubHttpsPolicy {
         "release-assets.githubusercontent.com",
         "github-releases.githubusercontent.com",
     )
+
+    fun configureHttpsGet(
+        connection: HttpsURLConnection,
+        headers: Map<String, String>,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+    ): HttpsURLConnection = connection.apply {
+        requestMethod = "GET"
+        instanceFollowRedirects = false
+        useCaches = false
+        connectTimeout = connectTimeoutMs
+        readTimeout = readTimeoutMs
+        for ((name, value) in headers) {
+            setRequestProperty(name, value)
+        }
+    }
+
+    fun normalizeResponseHeaders(headerFields: Map<String?, List<String>?>): Map<String, String> {
+        val responseHeaders = LinkedHashMap<String, String>()
+        for ((key, values) in headerFields) {
+            if (key != null && !values.isNullOrEmpty()) {
+                responseHeaders[key.lowercase(Locale.US)] = values.first()
+            }
+        }
+        return responseHeaders
+    }
 
     fun isAllowedHttpsUrl(rawUrl: String, allowedHosts: Set<String>): Boolean {
         val uri = try {
@@ -147,19 +206,34 @@ class GitHubReleaseSource(
         private const val MAX_METADATA_JSON_BYTES = 64 * 1024
     }
 
-    override suspend fun fetchLatestStableRelease(): ReleaseSourceResult = withContext(Dispatchers.IO) {
+    override suspend fun fetchLatestStableRelease(): ReleaseSourceResult =
+        fetchLatestStableRelease(abortSignal = null)
+
+    override suspend fun fetchLatestStableRelease(
+        abortSignal: DownloadAbortSignal?,
+    ): ReleaseSourceResult = withContext(Dispatchers.IO) {
+        suspend fun ensureNotAborted() {
+            coroutineContext.ensureActive()
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Release check aborted")
+            }
+        }
+
+        ensureNotAborted()
         val releasesResponse = when (
             val res = fetchWithSafeRedirects(
                 initialUrl = ReleaseMetadataParser.RELEASES_API_URL,
                 accept = "application/vnd.github+json",
                 allowedHosts = GitHubHttpsPolicy.API_HOSTS,
                 maxBytes = MAX_RELEASES_JSON_BYTES,
+                abortSignal = abortSignal,
             )
         ) {
             is FetchResult.Ok -> res.body
             is FetchResult.Error -> return@withContext ReleaseSourceResult.Failure(res.reason)
         }
 
+        ensureNotAborted()
         val candidate = when (val parsed = ReleaseMetadataParser.parseLatestStableCandidate(releasesResponse)) {
             is CandidateParseResult.Found -> parsed
             CandidateParseResult.Incomplete ->
@@ -168,18 +242,21 @@ class GitHubReleaseSource(
                 return@withContext ReleaseSourceResult.Failure(UpdateFailureReason.MALFORMED)
         }
 
+        ensureNotAborted()
         val metadataResponse = when (
             val res = fetchWithSafeRedirects(
                 initialUrl = candidate.metadataUrl,
                 accept = "application/json",
                 allowedHosts = GitHubHttpsPolicy.ASSET_HOSTS,
                 maxBytes = MAX_METADATA_JSON_BYTES,
+                abortSignal = abortSignal,
             )
         ) {
             is FetchResult.Ok -> res.body
             is FetchResult.Error -> return@withContext ReleaseSourceResult.Failure(res.reason)
         }
 
+        ensureNotAborted()
         ReleaseMetadataParser.parseReleaseMetadata(
             metadataJson = metadataResponse,
             expectedTag = candidate.tagName,
@@ -194,11 +271,12 @@ class GitHubReleaseSource(
         data class Error(val reason: UpdateFailureReason) : FetchResult
     }
 
-    private fun fetchWithSafeRedirects(
+    private suspend fun fetchWithSafeRedirects(
         initialUrl: String,
         accept: String,
         allowedHosts: Set<String>,
         maxBytes: Int,
+        abortSignal: DownloadAbortSignal?,
     ): FetchResult {
         var currentUrl = initialUrl
         val headers = mapOf(
@@ -206,13 +284,25 @@ class GitHubReleaseSource(
             "User-Agent" to GitHubHttpsPolicy.USER_AGENT,
         )
         repeat(GitHubHttpsPolicy.MAX_REDIRECTS + 1) {
+            coroutineContext.ensureActive()
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Release check aborted")
+            }
             if (!GitHubHttpsPolicy.isAllowedHttpsUrl(currentUrl, allowedHosts)) {
                 return FetchResult.Error(UpdateFailureReason.MALFORMED)
             }
             val response = try {
-                transport.get(currentUrl, headers, maxBytes)
-            } catch (_: IOException) {
+                transport.get(currentUrl, headers, maxBytes, abortSignal)
+            } catch (e: IOException) {
+                if (abortSignal?.isAborted == true) {
+                    throw CancellationException("Release check aborted", e)
+                }
                 return FetchResult.Error(UpdateFailureReason.OFFLINE)
+            }
+
+            coroutineContext.ensureActive()
+            if (abortSignal?.isAborted == true) {
+                throw CancellationException("Release check aborted")
             }
 
             when (response.statusCode) {
