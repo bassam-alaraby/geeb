@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/verify-apk.sh privacy and backup verification checks."""
+"""Tests for scripts/verify-apk.sh packaging checks."""
 
 import os
 import stat
@@ -109,6 +109,7 @@ class VerifyApkTest(unittest.TestCase):
         self.bt.mkdir(parents=True)
         self.apk = self.tmp / "app-release.apk"
         self.write_apk(self.apk, dex_bytes=b"dex\n035\x00Ldev/geeb/wallet/MainActivity;")
+        self.install_fake_dexdump()
 
     def tearDown(self):
         self.tmpdir.cleanup()
@@ -116,6 +117,22 @@ class VerifyApkTest(unittest.TestCase):
     def write_apk(self, path: Path, dex_bytes: bytes) -> None:
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr("classes.dex", dex_bytes)
+
+    def install_fake_dexdump(self, signature: str = "()V") -> None:
+        script = self.bt / "dexdump"
+        script.write_text(f"""#!/bin/sh
+cat <<'DEX'
+  Class descriptor  : 'Landroidx/work/impl/WorkDatabase_Impl;'
+      name          : '<init>'
+      type          : '{signature}'
+      access        : 0x10001 (PUBLIC CONSTRUCTOR)
+  Class descriptor  : 'Lother/Database;'
+      name          : '<init>'
+      type          : '()V'
+      access        : 0x10001 (PUBLIC CONSTRUCTOR)
+DEX
+""", encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
 
     def install_fake_aapt2(
         self,
@@ -187,6 +204,13 @@ fi
         result = self.run_verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FileProvider", result.stderr)
+
+    def test_rejects_missing_work_database_no_arg_constructor(self):
+        self.install_fake_aapt2()
+        self.install_fake_dexdump(signature="(I)V")
+        result = self.run_verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("WorkDatabase_Impl", result.stderr)
 
     def test_rejects_missing_device_transfer_exclusion(self):
         incomplete = f"""\

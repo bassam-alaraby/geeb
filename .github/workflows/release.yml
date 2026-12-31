@@ -84,6 +84,8 @@ jobs:
           summary_arg=()
           if [[ -n "${RELEASE_SUMMARY:-}" ]]; then
             summary_arg=(--summary "$RELEASE_SUMMARY")
+          elif [[ -f "docs/releases/$RELEASE_TAG.txt" ]]; then
+            summary_arg=(--summary-file "docs/releases/$RELEASE_TAG.txt")
           fi
           python3 scripts/generate-release-metadata.py generate \
             --apk "$RUNNER_TEMP/geeb.apk" \

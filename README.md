@@ -71,11 +71,11 @@ issues, and pull requests.
 
 1. On Android 8.0 or later, download and open the signed APK from the latest
    GitHub Release. [Download `geeb.apk`](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
-2. **Upgrading from v0.1.0:** install the signed v1.0.0 APK **over your
+2. **On v0.1.0 or unable to open v1.0.0?** Install v1.0.1 or later **over your
    existing Geeb app** once. **Uninstalling erases the wallet** because
    backups and device transfer are disabled. Updates require the same signing
    key (`dev.geeb.wallet`).
-3. After installing v1.0.0, future stable releases can be checked,
+3. After installing v1.0.1, future stable releases can be checked,
    downloaded, verified, and installed through Android confirmation from
    **Settings → Updates**. See the
    [installation and verification steps](docs/RELEASE.md#install).

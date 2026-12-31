@@ -8,11 +8,10 @@ You can also run `adb install -r geeb.apk` from a connected computer.
 
 ## Same-key updates
 
-Install over the existing app to preserve cards and settings. Owners on
-v0.1.0 (`versionCode = 1`) must perform a one-time manual install of the
-signed v1.0.0 APK (`versionCode = 2`) **over the existing app** to keep their
-wallet and receive subsequent updates inside Geeb. **Uninstalling erases the
-wallet.** Backups and device transfer are disabled.
+If you use v0.1.0 or Geeb v1.0.0 closes on launch, install the signed
+v1.0.1 APK (`versionCode = 3`) or later **over the existing app** to preserve
+cards and settings. You can then use Settings → Updates for future releases.
+**Uninstalling erases the wallet.** Backups and device transfer are disabled.
 
 ### Trying Geeb Debug
 
@@ -46,6 +45,10 @@ created as drafts until both assets are verified. Rerunning a failed draft
 re-uploads both verified assets and publishes only after verification.
 Rerunning an already-published tag fails safely without modifying the
 release so a mismatched APK/metadata pair is never exposed.
+
+For the in-app What's new section, add a short English summary of just that
+release to `docs/releases/<tag>.txt` before tagging. A nonempty summary
+entered when running the workflow manually takes precedence.
 
 Keep `GEEB_KEYSTORE_BASE64` and `GEEB_STORE_PASSWORD` in the protected
 `release` environment, restricted to `main` and `v*` tags. The workflow

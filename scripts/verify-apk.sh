@@ -226,6 +226,20 @@ with zipfile.ZipFile(apk_path) as zf:
 print(f"Scanned {len(dex_files)} DEX file(s): no analytics or networking SDKs found.")
 PY
 
+# Room instantiates WorkManager's database reflectively before MainActivity starts.
+# Inspect the packaged code so this also catches constructors removed by R8.
+DEXDUMP="$(dirname "$AAPT2")/dexdump"
+if ! "$DEXDUMP" "$APK_PATH" | awk -F"'" '
+  /Class descriptor/ { db = ($2 == "Landroidx/work/impl/WorkDatabase_Impl;") }
+  db && $1 ~ /^ +name +:/ { ctor = ($2 == "<init>") }
+  db && ctor && $1 ~ /^ +type +:/ { noargs = ($2 == "()V") }
+  db && ctor && noargs && /access +: .*PUBLIC/ { found = 1 }
+  END { exit !found }
+'; then
+  echo "FAIL: Could not verify the public no-argument constructor of WorkDatabase_Impl" >&2
+  exit 1
+fi
+
 echo "--- APK badging summary ---"
 "$AAPT2" dump badging "$APK_PATH" | grep -E '^(package:|application-label:|application-icon-|launchable-activity:|sdkVersion:|minSdkVersion:|targetSdkVersion:)'
 
