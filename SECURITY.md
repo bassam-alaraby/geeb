@@ -24,10 +24,10 @@ Please allow time for a response before disclosing publicly. Reports are reviewe
 ## Offline guarantees to preserve
 
 Geeb v0.1.0 omits the `INTERNET` permission and networking libraries
-([ADR-0001](docs/adr/0001-offline-only.md)). The planned updater may only
-check for releases and download APKs. Requests must exclude wallet data
-and user, device and installation identifiers
-([ADR-0003](docs/adr/0003-update-only-network-access.md)).
+([ADR-0001](docs/adr/0001-offline-only.md)). Builds with manual update checks
+request only `android.permission.INTERNET` to query public GitHub Releases
+over HTTPS without credentials, wallet data, or user, device, or installation
+identifiers ([ADR-0003](docs/adr/0003-update-only-network-access.md)).
 
 All wallet features must work offline. Keep analytics, backends, WebViews,
 cloud sync, backups and device transfer disabled.

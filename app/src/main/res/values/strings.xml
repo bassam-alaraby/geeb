@@ -194,4 +194,27 @@
     <string name="settings_source_code_title">Source code</string>
     <string name="settings_source_code_subtitle">GitHub</string>
     <string name="settings_source_code_accessibility">Source code on GitHub, opens in browser</string>
+
+    <!-- Updates (#26) -->
+    <string name="updates_installed_version">Installed version %1$s</string>
+    <string name="updates_status_idle">Not checked yet</string>
+    <string name="updates_status_checking">Checking for updates…</string>
+    <string name="updates_status_up_to_date">Up to date</string>
+    <string name="updates_status_available">Update available</string>
+    <string name="updates_row_available">v%1$s available</string>
+    <string name="updates_row_failed">Check failed</string>
+    <string name="updates_row_idle">Check for updates</string>
+    <string name="updates_action_check">Check for updates</string>
+    <string name="updates_action_checking">Checking…</string>
+    <string name="updates_action_retry">Retry</string>
+    <string name="updates_new_version">Version %1$s</string>
+    <string name="updates_download_size">Download size: %1$s</string>
+    <string name="updates_whats_new_title">What\'s new</string>
+    <string name="updates_whats_new_expanded">Expanded</string>
+    <string name="updates_whats_new_collapsed">Collapsed</string>
+    <string name="updates_error_offline">Could not reach GitHub. Check your connection and try again.</string>
+    <string name="updates_error_rate_limited">GitHub rate limit reached. Try again later.</string>
+    <string name="updates_error_malformed">Update metadata was invalid. Try again later.</string>
+    <string name="updates_error_incomplete">No complete stable release is available right now.</string>
+    <string name="updates_privacy_note">Checks public GitHub Releases over HTTPS with no wallet data or identifiers.</string>
 </resources>

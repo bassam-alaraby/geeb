@@ -36,9 +36,14 @@ trusted previous release. Use Android SDK Build Tools with `ANDROID_HOME` set.
 Keep `dev.geeb.wallet` and the original signing key. Increase `versionCode`
 and set `versionName` in `app/build.gradle.kts` before tagging.
 Pushing a `v*` tag publishes a release. The **Release APK** workflow can
-also run from `main` against an existing tag. Both paths build the tagged
-commit, run unit tests and lint, sign the optimized APK, verify it and
-publish `geeb.apk`. A rerun replaces the asset for that tag.
+also run from `main` against an existing tag. Both paths build the tagged commit, run unit tests and lint, sign the
+optimized APK, verify it, generate matching `geeb-update.json` metadata
+with `scripts/generate-release-metadata.py`, verify the pair, and publish
+both assets together via `scripts/publish-release.sh`. New releases are
+created as drafts until both assets are verified. Rerunning a failed draft
+re-uploads both verified assets and publishes only after verification.
+Rerunning an already-published tag fails safely without modifying the
+release so a mismatched APK/metadata pair is never exposed.
 
 Keep `GEEB_KEYSTORE_BASE64` and `GEEB_STORE_PASSWORD` in the protected
 `release` environment, restricted to `main` and `v*` tags. The workflow
@@ -107,6 +112,16 @@ does not exist, Gradle fails instead of silently producing an unsigned APK.
 ```bash
 ./gradlew assembleRelease
 ./scripts/verify-apk.sh app/build/outputs/apk/release/app-release.apk
+python3 scripts/generate-release-metadata.py generate \
+  --apk app/build/outputs/apk/release/app-release.apk \
+  --tag "v<versionName>" \
+  --output app/build/outputs/apk/release/geeb-update.json \
+  --require-signature
+python3 scripts/generate-release-metadata.py verify \
+  --apk app/build/outputs/apk/release/app-release.apk \
+  --metadata app/build/outputs/apk/release/geeb-update.json \
+  --tag "v<versionName>" \
+  --require-signature
 APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
 "$APKSIGNER" verify --print-certs \
   app/build/outputs/apk/release/app-release.apk

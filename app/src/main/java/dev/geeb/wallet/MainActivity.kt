@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -15,12 +16,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import dev.geeb.wallet.data.CardVisibilityStore
 import dev.geeb.wallet.data.RenameTagResult
 import dev.geeb.wallet.data.ThemePreferencesStore
@@ -44,7 +49,14 @@ import dev.geeb.wallet.security.RevealStatusNotice
 import dev.geeb.wallet.security.SecureClipboardController
 import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.ui.theme.GeebTheme
+import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
+import dev.geeb.wallet.ui.wallet.settingsUpdateStatusText
+import dev.geeb.wallet.update.AppVersion
+import dev.geeb.wallet.update.GitHubReleaseSource
+import dev.geeb.wallet.update.UpdateController
+import dev.geeb.wallet.update.UpdateUiState
+import kotlinx.coroutines.launch
 import java.io.IOException
 
 private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
@@ -58,6 +70,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var themePreferences: ThemePreferencesStore
     private lateinit var authenticator: CardAuthenticator
     private lateinit var clipboardController: SecureClipboardController
+    private lateinit var updateController: UpdateController
     private val revealController = RevealSessionController(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
@@ -65,6 +78,7 @@ class MainActivity : FragmentActivity() {
     private var cardVisibility by mutableStateOf(CardFrontVisibility())
     private var themeMode by mutableStateOf(AppThemeMode.SYSTEM)
     private var walletLoadError by mutableStateOf(false)
+    private var isUpdatesOpen by mutableStateOf(false)
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -112,6 +126,10 @@ class MainActivity : FragmentActivity() {
             scheduler = MainLooperCleanupScheduler(),
             labelProvider = { field -> appContext.getString(field.labelRes) },
         )
+        updateController = UpdateController(
+            installedVersion = readInstalledVersion(),
+            releaseSource = GitHubReleaseSource(),
+        )
 
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         loadOwnerFronts()
@@ -133,7 +151,8 @@ class MainActivity : FragmentActivity() {
                 )
             }
             GeebTheme(themeMode = themeMode, darkTheme = useDarkTheme) {
-                WalletScreen(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    WalletScreen(
                     ownerCards = ownerCards,
                     demoCards = DemoCards.entries,
                     visibility = cardVisibility,
@@ -197,8 +216,24 @@ class MainActivity : FragmentActivity() {
                     onOpenSourceCode = {
                         openExternalUrl(SOURCE_CODE_URL)
                     },
-                    installedVersion = installedVersionName(),
+                    installedVersion = updateController.installedVersion.versionName,
+                    updateStatus = settingsUpdateStatusText(updateController.state),
+                    hasUpdateIndicator = updateController.state is UpdateUiState.UpdateAvailable,
+                    onOpenUpdates = { isUpdatesOpen = true },
                 )
+                    if (isUpdatesOpen) {
+                        UpdatesScreen(
+                            installedVersion = updateController.installedVersion,
+                            updateState = updateController.state,
+                            onCheckForUpdates = {
+                                lifecycleScope.launch {
+                                    updateController.checkForUpdates()
+                                }
+                            },
+                            onClose = { isUpdatesOpen = false },
+                        )
+                    }
+                }
             }
         }
     }
@@ -361,10 +396,27 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun installedVersionName(): String? = runCatching {
-        packageManager.getPackageInfo(packageName, 0).versionName
-    }.getOrNull()?.takeIf { it.isNotBlank() }
+    private fun readInstalledVersion(): AppVersion {
+        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(
+                packageName,
+                PackageManager.PackageInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            packageInfo.versionCode.toLong()
+        }
+        return AppVersion(
+            versionCode = versionCode,
+            versionName = packageInfo.versionName ?: "0.0.0",
+        )
+    }
 
     private fun WalletStorageException.toRevealNotice(): RevealStatusNotice = when (this) {
         is WalletStorageException.SecureAuthUnavailable -> RevealStatusNotice.SECURE_AUTH_UNAVAILABLE
