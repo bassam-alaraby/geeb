@@ -338,4 +338,73 @@ class CardVisibilityCoordinatorTest {
         assertTrue(currentVisibility.showCardholderName)
         assertTrue(currentVisibility.showChip)
     }
+
+    @Test
+    fun appliesMultiFieldBatchChangeWithOnePromptAndLeavesAllFieldsUnchangedOnCancelOrFailure() {
+        val dir = tempFolder.newFolder("vis-batch")
+        val store = CardVisibilityStore(dir)
+        val auth = ScriptedAuthenticator()
+        var currentVisibility = store.load()
+        val cards = listOf(sampleCard("1"), sampleCard("2", null), sampleCard("3", "Karim Nabil"))
+
+        val coordinator = CardVisibilityCoordinator(
+            visibilityStore = store,
+            isSecureAuthAvailable = { true },
+            authenticator = auth,
+            prompts = prompts,
+            onStateApplied = { visibility, _ -> currentVisibility = visibility },
+        )
+
+        val batch = CardFrontVisibility(
+            showCardLabel = false,
+            showCardholderName = true,
+            showNetworkLogo = false,
+            showChip = false,
+            showTags = false,
+        )
+
+        // Cancelled batch leaves all five saved flags untouched.
+        auth.enqueue { DeviceAuthResult.Cancelled }
+        var notice: VisibilityStatusNotice? = null
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = batch,
+            cards = cards,
+            onResult = { notice = it },
+        )
+        assertEquals(VisibilityStatusNotice.AUTH_CANCELLED, notice)
+        assertEquals(CardFrontVisibility(), store.load())
+        assertEquals(CardFrontVisibility(), currentVisibility)
+        assertEquals(1, auth.nonCryptoCalls.size)
+        assertTrue(auth.cryptoCalls.isEmpty())
+
+        // Failed batch leaves all five saved flags untouched.
+        auth.enqueue { DeviceAuthResult.Failed(RevealStatusNotice.AUTH_FAILED) }
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = batch,
+            cards = cards,
+            onResult = { notice = it },
+        )
+        assertEquals(VisibilityStatusNotice.AUTH_FAILED, notice)
+        assertEquals(CardFrontVisibility(), store.load())
+        assertEquals(CardFrontVisibility(), currentVisibility)
+        assertEquals(2, auth.nonCryptoCalls.size)
+        assertTrue(auth.cryptoCalls.isEmpty())
+
+        // Approved batch persists all five flags atomically in exactly one non-crypto prompt.
+        auth.nonCryptoCalls.clear()
+        auth.enqueue { DeviceAuthResult.Succeeded(null) }
+        coordinator.requestVisibilityChange(
+            current = currentVisibility,
+            requested = batch,
+            cards = cards,
+            onResult = { notice = it },
+        )
+        assertNull(notice)
+        assertEquals(batch, store.load())
+        assertEquals(batch, currentVisibility)
+        assertEquals(1, auth.nonCryptoCalls.size)
+        assertTrue(auth.cryptoCalls.isEmpty())
+    }
 }

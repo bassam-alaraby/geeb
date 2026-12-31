@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -192,6 +193,11 @@ fun WalletScreen(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     onThemeModeChange: ((AppThemeMode) -> Unit)? = null,
     onOpenSupport: (() -> Unit)? = null,
+    onOpenSourceCode: (() -> Unit)? = null,
+    installedVersion: String? = null,
+    updateStatus: String? = null,
+    hasUpdateIndicator: Boolean = false,
+    onOpenUpdates: (() -> Unit)? = null,
     currentMonth: YearMonth = YearMonth.now(),
     modifier: Modifier = Modifier,
 ) {
@@ -467,6 +473,11 @@ fun WalletScreen(
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
                 onOpenSupport = onOpenSupport,
+                onOpenSourceCode = onOpenSourceCode,
+                installedVersion = installedVersion,
+                updateStatus = updateStatus,
+                hasUpdateIndicator = hasUpdateIndicator,
+                onOpenUpdates = onOpenUpdates,
                 modifier = Modifier.fillMaxSize(),
             )
             return@AnimatedContent
@@ -540,6 +551,7 @@ fun WalletScreen(
             ) {
                 WalletTopBar(
                     isDemoMode = isDemoMode,
+                    hasUpdateIndicator = hasUpdateIndicator,
                     onExitDemo = {
                         revealController.closeCard()
                         inspection = null
@@ -1045,6 +1057,7 @@ private fun RevealStatusNotice.messageRes(): Int = when (this) {
 @Composable
 private fun WalletTopBar(
     isDemoMode: Boolean,
+    hasUpdateIndicator: Boolean = false,
     onExitDemo: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
 ) {
@@ -1096,19 +1109,41 @@ private fun WalletTopBar(
                 )
             }
         } else if (onOpenSettings != null) {
-            val settingsLabel = stringResource(R.string.action_settings)
+            val settingsLabel = stringResource(
+                if (hasUpdateIndicator) {
+                    R.string.action_settings_update_available
+                } else {
+                    R.string.action_settings
+                },
+            )
             IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier
                     .testTag("settings_button")
                     .semantics { contentDescription = settingsLabel },
             ) {
-                SettingsSlidersIcon(
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clearAndSetSemantics {},
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    SettingsSlidersIcon(
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clearAndSetSemantics {},
+                    )
+                    if (hasUpdateIndicator) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 3.dp, y = (-2).dp)
+                                .size(8.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = CircleShape,
+                                )
+                                .testTag("settings_update_indicator")
+                                .clearAndSetSemantics {},
+                        )
+                    }
+                }
             }
         }
     }

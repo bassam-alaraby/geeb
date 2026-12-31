@@ -374,6 +374,7 @@ class WalletReorderAndThemeTest {
             assertReadableContrast("Dark onBackground/background", darkScheme.onBackground, darkScheme.background)
             assertReadableContrast("Dark onSurface/surfaceContainerLow", darkScheme.onSurface, darkScheme.surfaceContainerLow)
             assertReadableContrast("Dark onSurfaceVariant/surfaceContainerLow", darkScheme.onSurfaceVariant, darkScheme.surfaceContainerLow)
+            assertReadableContrast("Dark onPrimary/primary", darkScheme.onPrimary, darkScheme.primary)
 
             // Switch to Light mode and verify persistence, light surface luminance, and contrast.
             composeRule.onNodeWithTag("theme_option_light").performScrollTo().performClick()
@@ -385,6 +386,7 @@ class WalletReorderAndThemeTest {
             assertReadableContrast("Light onBackground/background", lightScheme.onBackground, lightScheme.background)
             assertReadableContrast("Light onSurface/surfaceContainerLow", lightScheme.onSurface, lightScheme.surfaceContainerLow)
             assertReadableContrast("Light onSurfaceVariant/surfaceContainerLow", lightScheme.onSurfaceVariant, lightScheme.surfaceContainerLow)
+            assertReadableContrast("Light onPrimary/primary", lightScheme.onPrimary, lightScheme.primary)
 
             // Return to Wallet and confirm card order, identity, and colors remain intact.
             composeRule.onNodeWithTag("settings_back").performClick()
@@ -412,8 +414,10 @@ class WalletReorderAndThemeTest {
     }
 
     @Test
-    fun supportSectionOpensPayPalCallbackOnceWithoutLeavingTheApp() {
+    fun aboutGroupHostsUpdatesEntryAndOpensExternalSupportAndSourceLinksOncePerTap() {
         var supportClicks = 0
+        var sourceClicks = 0
+        var updatesClicks = 0
         val cards = listOf(
             CardFront("s1", "Travel Card", CardNetwork.VISA, 0xFF1E3A5FL, tags = listOf("Travel")),
         )
@@ -427,29 +431,62 @@ class WalletReorderAndThemeTest {
                     onDeleteTag = { false },
                     onThemeModeChange = {},
                     onOpenSupport = { supportClicks += 1 },
+                    onOpenSourceCode = { sourceClicks += 1 },
+                    installedVersion = "0.1.0",
+                    updateStatus = "Update available",
+                    hasUpdateIndicator = true,
+                    onOpenUpdates = { updatesClicks += 1 },
                 )
             }
         }
 
+        // Settings icon on wallet shows update availability indicator when provided.
+        composeRule.onNodeWithTag("settings_update_indicator", useUnmergedTree = true).assertIsDisplayed()
+
         composeRule.onNodeWithTag("settings_button").performClick()
-        composeRule.onNodeWithTag("settings_support_section").performScrollTo().assertIsDisplayed()
-        val themeTop = composeRule.onNodeWithTag("settings_theme_section").getUnclippedBoundsInRoot().top
-        val supportTop = composeRule.onNodeWithTag("settings_support_section").getUnclippedBoundsInRoot().top
-        assertTrue("Expected support section below theme section: $supportTop vs $themeTop", supportTop > themeTop)
-        composeRule.onNodeWithText("Support Geeb").assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "Supporting Geeb is completely optional and immediately opens PayPal in your browser outside the app. It does not unlock any features, and Geeb stays free and offline.",
-        ).assertIsDisplayed()
-        composeRule.onNodeWithTag("support_on_paypal_button").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Support on PayPal").assertIsDisplayed()
-        val supportButtonDescription = composeRule.onNodeWithTag("support_on_paypal_button")
+        composeRule.onNodeWithTag("settings_group_appearance").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_group_wallet").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_group_about").assertIsDisplayed()
+
+        val appearanceTop = composeRule.onNodeWithTag("settings_group_appearance").getUnclippedBoundsInRoot().top
+        val walletTop = composeRule.onNodeWithTag("settings_group_wallet").getUnclippedBoundsInRoot().top
+        val aboutTop = composeRule.onNodeWithTag("settings_group_about").getUnclippedBoundsInRoot().top
+        assertTrue("Expected Wallet below Appearance: $walletTop vs $appearanceTop", walletTop > appearanceTop)
+        assertTrue("Expected About below Wallet: $aboutTop vs $walletTop", aboutTop > walletTop)
+
+        // Updates row displays version, status, indicator, and opens callback once.
+        composeRule.onNodeWithTag("settings_updates_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_updates_version", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_updates_indicator", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("v0.1.0", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Update available", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_updates_row").performClick()
+        assertEquals(1, updatesClicks)
+
+        // Support Geeb row is marked external/optional and fires callback once per tap.
+        composeRule.onNodeWithTag("support_on_paypal_button").assertIsDisplayed()
+        val supportDescription = composeRule.onNodeWithTag("support_on_paypal_button")
             .fetchSemanticsNode()
             .config.getOrNull(SemanticsProperties.ContentDescription)
             ?.joinToString(" ")
             .orEmpty()
-        assertEquals("Support on PayPal", supportButtonDescription)
+        assertTrue("Expected PayPal external description: $supportDescription", supportDescription.contains("PayPal"))
+        assertTrue("Expected optional mention: $supportDescription", supportDescription.contains("optional", ignoreCase = true))
+        assertTrue("Expected browser mention: $supportDescription", supportDescription.contains("browser", ignoreCase = true))
         composeRule.onNodeWithTag("support_on_paypal_button").performClick()
         assertEquals(1, supportClicks)
+
+        // Source code row is marked external and fires callback once per tap.
+        composeRule.onNodeWithTag("settings_source_code_row").assertIsDisplayed()
+        val sourceDescription = composeRule.onNodeWithTag("settings_source_code_row")
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(" ")
+            .orEmpty()
+        assertTrue("Expected GitHub external description: $sourceDescription", sourceDescription.contains("GitHub"))
+        assertTrue("Expected browser mention: $sourceDescription", sourceDescription.contains("browser", ignoreCase = true))
+        composeRule.onNodeWithTag("settings_source_code_row").performClick()
+        assertEquals(1, sourceClicks)
     }
 
     private fun assertVerticalOrder(vararg cardIds: String) {

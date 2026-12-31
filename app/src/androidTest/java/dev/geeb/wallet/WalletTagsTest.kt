@@ -180,12 +180,21 @@ class WalletTagsTest {
             composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
             composeRule.onNodeWithTag("card_front_$untaggedId").assertIsDisplayed()
 
-            // Select Debit filter, open Settings, rename Debit -> Checking (after checking validation).
+            // Select Debit filter, open Settings root: tags are NOT inline and tag count reads 3.
             composeRule.onNodeWithTag("tag_filter_debit").performClick()
             composeRule.onNodeWithTag("settings_button").performClick()
             composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+            composeRule.onAllNodesWithTag("settings_tag_row_debit").assertCountEquals(0)
+            composeRule.onNodeWithText("3", useUnmergedTree = true).assertIsDisplayed()
+
+            // Navigate to dedicated Manage tags sub-screen and check linked card counts.
+            composeRule.onNodeWithTag("settings_nav_tags").performClick()
+            composeRule.onNodeWithTag("manage_tags_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_tag_row_debit").assertIsDisplayed()
+            composeRule.onNodeWithText("2 cards").assertIsDisplayed()
 
             // Duplicate rename error keeps dialog open and leaves tags unchanged.
+            composeRule.onNodeWithTag("tag_menu_debit").performClick()
             composeRule.onNodeWithTag("rename_tag_debit").performClick()
             composeRule.onNodeWithTag("rename_tag_input").performTextClearance()
             composeRule.onNodeWithTag("rename_tag_input").performTextInput("travel")
@@ -202,6 +211,7 @@ class WalletTagsTest {
 
             // Return to wallet: active filter stays applied under the renamed tag Checking.
             composeRule.onNodeWithTag("settings_back").performClick()
+            composeRule.onNodeWithTag("settings_back").performClick()
             composeRule.onNodeWithTag("card_front_$travelId").assertIsDisplayed()
             composeRule.onNodeWithTag("card_front_$prepaidId").assertIsDisplayed()
             composeRule.onAllNodesWithTag("card_front_$untaggedId").assertCountEquals(0)
@@ -217,18 +227,24 @@ class WalletTagsTest {
             composeRule.runOnIdle { cards = afterRenameReload }
             composeRule.waitForIdle()
 
-            // Delete Checking in Settings: cancel first, then confirm.
+            // Delete Checking in Manage tags: cancel first, then confirm with affected count.
             composeRule.onNodeWithTag("settings_button").performClick()
+            composeRule.onNodeWithTag("settings_nav_tags").performClick()
+            composeRule.onNodeWithTag("tag_menu_checking").performClick()
             composeRule.onNodeWithTag("delete_tag_checking").performClick()
             composeRule.onNode(isDialog()).assertIsDisplayed()
+            composeRule.onNodeWithText("2 cards", substring = true).assertIsDisplayed()
             composeRule.onNodeWithTag("delete_tag_cancel").performClick()
             composeRule.onNodeWithTag("settings_tag_row_checking").assertIsDisplayed()
 
+            composeRule.onNodeWithTag("tag_menu_checking").performClick()
             composeRule.onNodeWithTag("delete_tag_checking").performClick()
             composeRule.onNodeWithTag("delete_tag_confirm").performClick()
             composeRule.onAllNodesWithTag("settings_tag_row_checking").assertCountEquals(0)
             composeRule.onNodeWithTag("settings_tag_row_travel").assertIsDisplayed()
             composeRule.onNodeWithTag("settings_tag_row_prepaid").assertIsDisplayed()
+            composeRule.onNodeWithTag("settings_back").performClick()
+            composeRule.onNodeWithText("2", useUnmergedTree = true).assertIsDisplayed()
             composeRule.onNodeWithTag("settings_back").performClick()
 
             // Active filter on deleted tag clears automatically; all 3 cards and other tags stay intact.
@@ -328,6 +344,51 @@ class WalletTagsTest {
         } finally {
             storageDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun settingsRootStaysShortWithZeroAndManyTags() {
+        val manyTags = (1..20).map { index -> "Tag $index" }
+        var cards by mutableStateOf<List<CardFront>>(emptyList())
+
+        composeRule.setContent {
+            GeebTheme {
+                WalletScreen(
+                    ownerCards = cards,
+                    demoCards = DemoCards.entries,
+                    onRenameTag = { _, _ -> RenameTagResult.NotFound },
+                    onDeleteTag = { false },
+                    onThemeModeChange = {},
+                    onRequestVisibilityChange = { _, onResult -> onResult(null) },
+                    onOpenSupport = {},
+                    onOpenSourceCode = {},
+                    installedVersion = "0.1.0",
+                )
+            }
+        }
+
+        // With zero tags: all three groups visible on root and Manage tags shows empty state.
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.onNodeWithTag("settings_group_appearance").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_group_wallet").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_group_about").assertIsDisplayed()
+        composeRule.onNodeWithText("0", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_nav_tags").performClick()
+        composeRule.onNodeWithTag("settings_tags_empty").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_back").performClick()
+
+        // With 20 tags: Settings root still shows all three groups without inline tag rows.
+        composeRule.runOnIdle {
+            cards = listOf(
+                CardFront("c1", "Travel Card", CardNetwork.VISA, 0xFF1E3A5FL, tags = manyTags),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_group_appearance").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_group_wallet").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_group_about").assertIsDisplayed()
+        composeRule.onNodeWithText("20", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onAllNodesWithTag("settings_tag_row_tag 1").assertCountEquals(0)
     }
 
     private fun contentDescriptionOf(testTag: String, scrollTo: Boolean = false): String {
