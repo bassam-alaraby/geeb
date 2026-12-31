@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -48,6 +49,21 @@ import dev.geeb.wallet.update.UpdateUiState
 import dev.geeb.wallet.update.formatDownloadSize
 
 /**
+ * Short status label for the Settings Updates row matching [UpdateUiState].
+ */
+@Composable
+fun settingsUpdateStatusText(updateState: UpdateUiState): String = when (updateState) {
+    UpdateUiState.Idle -> stringResource(R.string.updates_row_idle)
+    UpdateUiState.Checking -> stringResource(R.string.updates_status_checking)
+    is UpdateUiState.UpToDate -> stringResource(R.string.updates_status_up_to_date)
+    is UpdateUiState.UpdateAvailable -> stringResource(
+        R.string.updates_row_available,
+        updateState.release.versionName,
+    )
+    is UpdateUiState.Failed -> stringResource(R.string.updates_row_failed)
+}
+
+/**
  * Reusable Settings entry row for Updates so either Settings layout can embed it cleanly.
  */
 @Composable
@@ -57,16 +73,7 @@ fun SettingsUpdatesEntry(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val statusText = when (updateState) {
-        UpdateUiState.Idle -> stringResource(R.string.updates_row_idle)
-        UpdateUiState.Checking -> stringResource(R.string.updates_status_checking)
-        is UpdateUiState.UpToDate -> stringResource(R.string.updates_status_up_to_date)
-        is UpdateUiState.UpdateAvailable -> stringResource(
-            R.string.updates_row_available,
-            updateState.release.versionName,
-        )
-        is UpdateUiState.Failed -> stringResource(R.string.updates_row_failed)
-    }
+    val statusText = settingsUpdateStatusText(updateState)
 
     Row(
         modifier = modifier
@@ -103,7 +110,7 @@ fun SettingsUpdatesEntry(
                 )
             }
             Text(
-                text = stringResource(R.string.updates_version_short, installedVersion.versionName),
+                text = stringResource(R.string.settings_updates_version, installedVersion.versionName),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("settings_updates_version"),
@@ -130,6 +137,7 @@ fun UpdatesScreen(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier
             .fillMaxSize()
+            .pointerInput(Unit) {}
             .testTag("updates_screen"),
     ) {
         Column(

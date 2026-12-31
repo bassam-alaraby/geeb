@@ -39,8 +39,11 @@ Pushing a `v*` tag publishes a release. The **Release APK** workflow can
 also run from `main` against an existing tag. Both paths build the tagged commit, run unit tests and lint, sign the
 optimized APK, verify it, generate matching `geeb-update.json` metadata
 with `scripts/generate-release-metadata.py`, verify the pair, and publish
-both assets together to a draft release before making it visible. A rerun
-replaces the assets for that tag.
+both assets together via `scripts/publish-release.sh`. New releases are
+created as drafts until both assets are verified. Rerunning a failed draft
+re-uploads both verified assets and publishes only after verification.
+Rerunning an already-published tag fails safely without modifying the
+release so a mismatched APK/metadata pair is never exposed.
 
 Keep `GEEB_KEYSTORE_BASE64` and `GEEB_STORE_PASSWORD` in the protected
 `release` environment, restricted to `main` and `v*` tags. The workflow

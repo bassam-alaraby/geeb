@@ -5,6 +5,7 @@ import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.model.CardValidationResult
 import dev.geeb.wallet.model.DEFAULT_CARD_COLOR_ARGB
 import dev.geeb.wallet.model.collectUniqueTags
+import dev.geeb.wallet.model.countCardsWithTag
 import dev.geeb.wallet.model.filterCardsByTag
 import dev.geeb.wallet.model.normalizeTagList
 import dev.geeb.wallet.model.normalizeTagName
@@ -102,5 +103,21 @@ class CardTagsTest {
         assertEquals(emptyList<String>(), parseTagDraft(""))
         assertEquals(emptyList<String>(), parseTagDraft("   \t  "))
         assertEquals(emptyList<String>(), parseTagDraft(", , ,"))
+    }
+
+    @Test
+    fun countsLinkedCardsIgnoringCaseAndBlankQueries() {
+        val wallet = listOf(
+            CardFront("c1", "Blue Travel", CardNetwork.VISA, DEFAULT_CARD_COLOR_ARGB, tags = listOf("Travel", "Debit")),
+            CardFront("c2", "Green Prepaid", CardNetwork.MEEZA, DEFAULT_CARD_COLOR_ARGB, tags = listOf("prepaid", "debit")),
+            CardFront("c3", "Plain Card", CardNetwork.OTHER, DEFAULT_CARD_COLOR_ARGB, tags = emptyList()),
+        )
+
+        assertEquals(2, countCardsWithTag(wallet, "Debit"))
+        assertEquals(2, countCardsWithTag(wallet, "  DEBIT "))
+        assertEquals(1, countCardsWithTag(wallet, "Travel"))
+        assertEquals(1, countCardsWithTag(wallet, "Prepaid"))
+        assertEquals(0, countCardsWithTag(wallet, "Missing"))
+        assertEquals(0, countCardsWithTag(wallet, "   "))
     }
 }

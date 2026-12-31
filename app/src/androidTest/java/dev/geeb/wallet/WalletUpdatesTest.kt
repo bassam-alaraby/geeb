@@ -1,6 +1,13 @@
 package dev.geeb.wallet
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
@@ -18,13 +25,16 @@ import dev.geeb.wallet.demo.DemoCards
 import dev.geeb.wallet.model.CardFront
 import dev.geeb.wallet.model.CardNetwork
 import dev.geeb.wallet.ui.theme.GeebTheme
+import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
+import dev.geeb.wallet.ui.wallet.settingsUpdateStatusText
 import dev.geeb.wallet.update.AppVersion
 import dev.geeb.wallet.update.GitHubReleaseSource
 import dev.geeb.wallet.update.HttpGetResponse
 import dev.geeb.wallet.update.HttpTransport
 import dev.geeb.wallet.update.ReleaseMetadataParser
 import dev.geeb.wallet.update.UpdateController
+import dev.geeb.wallet.update.UpdateUiState
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,18 +160,30 @@ class WalletUpdatesTest {
 
         composeRule.setContent {
             val scope = rememberCoroutineScope()
+            var isUpdatesOpen by remember { mutableStateOf(false) }
             GeebTheme {
-                WalletScreen(
-                    ownerCards = cards,
-                    demoCards = DemoCards.entries,
-                    onRenameTag = { _, _ -> RenameTagResult.NotFound },
-                    onDeleteTag = { false },
-                    installedVersion = controller.installedVersion,
-                    updateState = controller.state,
-                    onCheckForUpdates = {
-                        scope.launch { controller.checkForUpdates() }
-                    },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    WalletScreen(
+                        ownerCards = cards,
+                        demoCards = DemoCards.entries,
+                        onRenameTag = { _, _ -> RenameTagResult.NotFound },
+                        onDeleteTag = { false },
+                        installedVersion = controller.installedVersion.versionName,
+                        updateStatus = settingsUpdateStatusText(controller.state),
+                        hasUpdateIndicator = controller.state is UpdateUiState.UpdateAvailable,
+                        onOpenUpdates = { isUpdatesOpen = true },
+                    )
+                    if (isUpdatesOpen) {
+                        UpdatesScreen(
+                            installedVersion = controller.installedVersion,
+                            updateState = controller.state,
+                            onCheckForUpdates = {
+                                scope.launch { controller.checkForUpdates() }
+                            },
+                            onClose = { isUpdatesOpen = false },
+                        )
+                    }
+                }
             }
         }
 
@@ -170,7 +192,7 @@ class WalletUpdatesTest {
         composeRule.onNodeWithTag("settings_updates_row").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("v1.0.0").assertIsDisplayed()
         composeRule.onNodeWithText("Up to date").assertDoesNotExist()
-        composeRule.onAllNodesWithTag("settings_updates_dot").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("settings_updates_indicator").assertCountEquals(0)
 
         composeRule.onNodeWithTag("settings_updates_row").performClick()
         composeRule.onNodeWithTag("updates_screen").assertIsDisplayed()
@@ -241,7 +263,7 @@ class WalletUpdatesTest {
 
         // Settings root shows availability dot and label.
         composeRule.onNodeWithTag("updates_back").performClick()
-        composeRule.onNodeWithTag("settings_updates_dot").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_updates_indicator").assertIsDisplayed()
         composeRule.onNodeWithText("v1.1.0 available").assertIsDisplayed()
 
         // Step 7: Newer release without summary omits What's new.

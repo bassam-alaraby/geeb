@@ -109,23 +109,4 @@ jobs:
       - name: Publish verified APK and metadata to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          prerelease_flag=()
-          if [[ "$RELEASE_TAG" == *-* ]]; then
-            prerelease_flag=(--prerelease)
-          fi
-          if gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" > /dev/null; then
-            gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" \
-              "$RUNNER_TEMP/geeb.apk" \
-              "$RUNNER_TEMP/geeb-update.json"
-          else
-            gh release create --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
-              "${prerelease_flag[@]}" -- "$RELEASE_TAG" \
-              "$RUNNER_TEMP/geeb.apk" \
-              "$RUNNER_TEMP/geeb-update.json"
-            assets="$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' -- "$RELEASE_TAG")"
-            grep -Fxq "geeb.apk" <<< "$assets"
-            grep -Fxq "geeb-update.json" <<< "$assets"
-            gh release edit --repo "$GITHUB_REPOSITORY" --draft=false -- "$RELEASE_TAG"
-          fi
+        run: ./scripts/publish-release.sh "$RELEASE_TAG" "$RUNNER_TEMP/geeb.apk" "$RUNNER_TEMP/geeb-update.json"

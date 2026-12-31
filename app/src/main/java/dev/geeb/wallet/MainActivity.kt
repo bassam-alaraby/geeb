@@ -16,10 +16,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -46,14 +49,18 @@ import dev.geeb.wallet.security.RevealStatusNotice
 import dev.geeb.wallet.security.SecureClipboardController
 import dev.geeb.wallet.security.VisibilityPromptText
 import dev.geeb.wallet.ui.theme.GeebTheme
+import dev.geeb.wallet.ui.wallet.UpdatesScreen
 import dev.geeb.wallet.ui.wallet.WalletScreen
+import dev.geeb.wallet.ui.wallet.settingsUpdateStatusText
 import dev.geeb.wallet.update.AppVersion
 import dev.geeb.wallet.update.GitHubReleaseSource
 import dev.geeb.wallet.update.UpdateController
+import dev.geeb.wallet.update.UpdateUiState
 import kotlinx.coroutines.launch
 import java.io.IOException
 
 private const val SUPPORT_URL = "https://paypal.me/BsamAlAraby"
+private const val SOURCE_CODE_URL = "https://github.com/bassam-alaraby/geeb"
 
 class MainActivity : FragmentActivity() {
 
@@ -71,6 +78,7 @@ class MainActivity : FragmentActivity() {
     private var cardVisibility by mutableStateOf(CardFrontVisibility())
     private var themeMode by mutableStateOf(AppThemeMode.SYSTEM)
     private var walletLoadError by mutableStateOf(false)
+    private var isUpdatesOpen by mutableStateOf(false)
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -143,7 +151,8 @@ class MainActivity : FragmentActivity() {
                 )
             }
             GeebTheme(themeMode = themeMode, darkTheme = useDarkTheme) {
-                WalletScreen(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    WalletScreen(
                     ownerCards = ownerCards,
                     demoCards = DemoCards.entries,
                     visibility = cardVisibility,
@@ -202,20 +211,29 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                     onOpenSupport = {
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL)))
-                        } catch (_: ActivityNotFoundException) {
-                            // Fail safely when no browser handles the Support link.
-                        }
+                        openExternalUrl(SUPPORT_URL)
                     },
-                    installedVersion = updateController.installedVersion,
-                    updateState = updateController.state,
-                    onCheckForUpdates = {
-                        lifecycleScope.launch {
-                            updateController.checkForUpdates()
-                        }
+                    onOpenSourceCode = {
+                        openExternalUrl(SOURCE_CODE_URL)
                     },
+                    installedVersion = updateController.installedVersion.versionName,
+                    updateStatus = settingsUpdateStatusText(updateController.state),
+                    hasUpdateIndicator = updateController.state is UpdateUiState.UpdateAvailable,
+                    onOpenUpdates = { isUpdatesOpen = true },
                 )
+                    if (isUpdatesOpen) {
+                        UpdatesScreen(
+                            installedVersion = updateController.installedVersion,
+                            updateState = updateController.state,
+                            onCheckForUpdates = {
+                                lifecycleScope.launch {
+                                    updateController.checkForUpdates()
+                                }
+                            },
+                            onClose = { isUpdatesOpen = false },
+                        )
+                    }
+                }
             }
         }
     }
@@ -367,6 +385,14 @@ class MainActivity : FragmentActivity() {
             repository.applyCardholderNamesOnFronts(mapOf(card.id to normalized))
         }.onSuccess { updatedFronts ->
             ownerCards = updatedFronts
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            // Fail safely when no browser handles the external link.
         }
     }
 
