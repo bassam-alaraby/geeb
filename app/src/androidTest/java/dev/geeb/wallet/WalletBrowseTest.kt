@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -68,7 +69,28 @@ class WalletBrowseTest {
         composeRule.mainClock.autoAdvance = true
 
         composeRule.onNodeWithTag("centered_card_front").assertIsDisplayed()
-        composeRule.onNodeWithText("Tap outside or press Back to return to the wallet").assertIsDisplayed()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("Tap outside or press Back to return to the wallet")
+                .fetchSemanticsNodes().size,
+        )
+        val centeredStateDescription = composeRule.onNodeWithTag("centered_card_front")
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.StateDescription)
+            .orEmpty()
+        assertTrue(
+            "Expected accessible dismissal guidance on centered card, got '$centeredStateDescription'",
+            centeredStateDescription.contains("Tap outside or press Back"),
+        )
+        val scrimDescription = composeRule.onNodeWithTag("centered_card_scrim")
+            .fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)
+            ?.joinToString(" ")
+            .orEmpty()
+        assertTrue(
+            "Expected accessible return description on scrim, got '$scrimDescription'",
+            scrimDescription.contains("Return to wallet stack"),
+        )
         assertNoTextInTree("Sample Holder")
         assertNoSensitiveFrontContent()
 

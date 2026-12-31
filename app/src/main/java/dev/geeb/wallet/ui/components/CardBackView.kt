@@ -57,6 +57,40 @@ import dev.geeb.wallet.security.CardCopyField
 import java.time.YearMonth
 
 /**
+ * Renders a blank card back matching the card's color palette with no text, actions, or payment
+ * semantics. Shown while rotating back into the stack after immediate dismissal lock.
+ */
+@Composable
+fun BlankCardBackView(
+    card: CardFront,
+    modifier: Modifier = Modifier,
+) {
+    val palette = cardPaletteFor(card.colorArgb)
+    val stripeColor = if (palette.isDarkCard) Color.Black.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.20f)
+    val shape = RoundedCornerShape(CardCornerRadius)
+
+    Box(
+        modifier = modifier
+            .aspectRatio(CARD_ASPECT_RATIO)
+            .clip(shape)
+            .background(brush = palette.backgroundBrush)
+            .border(width = 1.dp, color = palette.borderColor, shape = shape)
+            .testTag("blank_card_back")
+            .clearAndSetSemantics {},
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .background(stripeColor),
+            )
+        }
+    }
+}
+
+/**
  * Displays decrypted card back payment details.
  * Must only be composed after authentication succeeds and the flip passes halfway.
  */

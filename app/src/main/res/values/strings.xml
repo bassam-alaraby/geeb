@@ -7,7 +7,6 @@
     <string name="demo_badge">Demo</string>
     <string name="demo_notice">Fictitious sample cards. Your wallet stays empty.</string>
     <string name="action_exit_demo">Exit demo</string>
-    <string name="centered_card_hint">Tap outside or press Back to return to the wallet</string>
     <string name="centered_card_state_description">Centered card front. Tap outside or press Back to return to the wallet.</string>
     <string name="revealed_card_state_description">Card back unlocked. Tap outside or press Back to lock and return to the wallet.</string>
     <string name="card_accessibility_tags">Tags: %1$s</string>

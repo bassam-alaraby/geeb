@@ -1,6 +1,12 @@
 package dev.geeb.wallet.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -11,6 +17,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import dev.geeb.wallet.model.AppThemeMode
+import dev.geeb.wallet.ui.motion.THEME_COLOR_DURATION_MS
+import dev.geeb.wallet.ui.motion.rememberReduceMotion
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF1B5E3F),
@@ -106,7 +114,14 @@ fun GeebTheme(
     darkTheme: Boolean = themeMode.isDark(isSystemInDarkTheme()),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val targetScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val reduceMotion = rememberReduceMotion()
+    val colorSpec: AnimationSpec<Color> = if (reduceMotion) {
+        snap()
+    } else {
+        tween(durationMillis = THEME_COLOR_DURATION_MS, easing = FastOutSlowInEasing)
+    }
+    val colorScheme = animateColorScheme(target = targetScheme, animationSpec = colorSpec)
 
     MaterialTheme(
         colorScheme = colorScheme,
@@ -114,3 +129,30 @@ fun GeebTheme(
         content = content,
     )
 }
+
+@Composable
+private fun animateColorScheme(
+    target: ColorScheme,
+    animationSpec: AnimationSpec<Color>,
+): ColorScheme = target.copy(
+    primary = animateColorAsState(target.primary, animationSpec, label = "theme_primary").value,
+    onPrimary = animateColorAsState(target.onPrimary, animationSpec, label = "theme_onPrimary").value,
+    primaryContainer = animateColorAsState(target.primaryContainer, animationSpec, label = "theme_primaryContainer").value,
+    onPrimaryContainer = animateColorAsState(target.onPrimaryContainer, animationSpec, label = "theme_onPrimaryContainer").value,
+    secondary = animateColorAsState(target.secondary, animationSpec, label = "theme_secondary").value,
+    onSecondary = animateColorAsState(target.onSecondary, animationSpec, label = "theme_onSecondary").value,
+    secondaryContainer = animateColorAsState(target.secondaryContainer, animationSpec, label = "theme_secondaryContainer").value,
+    onSecondaryContainer = animateColorAsState(target.onSecondaryContainer, animationSpec, label = "theme_onSecondaryContainer").value,
+    background = animateColorAsState(target.background, animationSpec, label = "theme_background").value,
+    onBackground = animateColorAsState(target.onBackground, animationSpec, label = "theme_onBackground").value,
+    surface = animateColorAsState(target.surface, animationSpec, label = "theme_surface").value,
+    onSurface = animateColorAsState(target.onSurface, animationSpec, label = "theme_onSurface").value,
+    surfaceVariant = animateColorAsState(target.surfaceVariant, animationSpec, label = "theme_surfaceVariant").value,
+    onSurfaceVariant = animateColorAsState(target.onSurfaceVariant, animationSpec, label = "theme_onSurfaceVariant").value,
+    surfaceContainerLowest = animateColorAsState(target.surfaceContainerLowest, animationSpec, label = "theme_surfaceContainerLowest").value,
+    surfaceContainerLow = animateColorAsState(target.surfaceContainerLow, animationSpec, label = "theme_surfaceContainerLow").value,
+    surfaceContainer = animateColorAsState(target.surfaceContainer, animationSpec, label = "theme_surfaceContainer").value,
+    surfaceContainerHigh = animateColorAsState(target.surfaceContainerHigh, animationSpec, label = "theme_surfaceContainerHigh").value,
+    outline = animateColorAsState(target.outline, animationSpec, label = "theme_outline").value,
+    outlineVariant = animateColorAsState(target.outlineVariant, animationSpec, label = "theme_outlineVariant").value,
+)

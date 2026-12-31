@@ -1,11 +1,23 @@
 package dev.geeb.wallet.ui.wallet
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -18,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +65,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -83,7 +99,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -103,18 +118,35 @@ import dev.geeb.wallet.security.RevealSessionController
 import dev.geeb.wallet.security.RevealStatusNotice
 import dev.geeb.wallet.security.VisibilityStatusNotice
 import dev.geeb.wallet.security.valueForCopy
+import dev.geeb.wallet.ui.components.BlankCardBackView
 import dev.geeb.wallet.ui.components.CARD_ASPECT_RATIO
 import dev.geeb.wallet.ui.components.CardBackView
 import dev.geeb.wallet.ui.components.CardCornerRadius
 import dev.geeb.wallet.ui.components.CardFrontView
 import dev.geeb.wallet.ui.components.WalletMark
+import dev.geeb.wallet.ui.motion.CARD_FLIP_DURATION_MS
+import dev.geeb.wallet.ui.motion.CARD_LIFT_DURATION_MS
+import dev.geeb.wallet.ui.motion.CardFace
+import dev.geeb.wallet.ui.motion.CardFrameBounds
+import dev.geeb.wallet.ui.motion.SETTINGS_TRANSITION_DURATION_MS
+import dev.geeb.wallet.ui.motion.STACK_REORDER_DURATION_MS
+import dev.geeb.wallet.ui.motion.cardFlipDurationMs
+import dev.geeb.wallet.ui.motion.cardSlotElevationDp
+import dev.geeb.wallet.ui.motion.cardTransitionDurationMs
+import dev.geeb.wallet.ui.motion.frontNeighborShiftPx
+import dev.geeb.wallet.ui.motion.interpolateCardFrame
+import dev.geeb.wallet.ui.motion.rememberReduceMotion
+import dev.geeb.wallet.ui.motion.resolveCardFace
+import dev.geeb.wallet.ui.motion.resolveCardRotationY
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
-private const val TRANSITION_DURATION_MS = 260
-private const val FLIP_DURATION_MS = 320
 private const val COPY_CONFIRMATION_DURATION_MS = 2_500L
+private const val SCRIM_MAX_ALPHA = 0.68f
+private val CardNaturalDecelerationEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val HorizontalScreenPadding = 20.dp
 private val CardPeekHeight = 80.dp
 private val CenteredActionSpacing = 24.dp
@@ -170,9 +202,12 @@ fun WalletScreen(
     var inspection by remember { mutableStateOf<CardInspectionState?>(null) }
     var copyFeedback by remember { mutableStateOf<CopyFeedbackState?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var stackViewportBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     val slotRectsInRoot = remember { mutableStateMapOf<String, Rect>() }
+    val stackScrollState = rememberScrollState()
     val transition = remember { Animatable(0f) }
     val flipAngle = remember { Animatable(0f) }
+    val reduceMotion = rememberReduceMotion()
 
     val revealState = revealController.state
     val displayedCards = if (isDemoMode) demoCards else ownerCards
@@ -212,37 +247,105 @@ fun WalletScreen(
         }
     }
 
-    LaunchedEffect(inspection?.cardId, inspection?.isClosing) {
+    LaunchedEffect(inspection?.cardId, inspection?.isClosing, reduceMotion) {
         val current = inspection ?: run {
             transition.snapTo(0f)
+            flipAngle.snapTo(0f)
             return@LaunchedEffect
         }
-        val target = if (current.isClosing) 0f else 1f
-        transition.animateTo(
-            targetValue = target,
-            animationSpec = tween(
-                durationMillis = TRANSITION_DURATION_MS,
-                easing = FastOutSlowInEasing,
-            ),
-        )
         if (current.isClosing) {
+            if (reduceMotion) {
+                transition.snapTo(0f)
+                flipAngle.snapTo(0f)
+            } else {
+                val transitionDuration = cardTransitionDurationMs(
+                    currentProgress = transition.value,
+                    targetProgress = 0f,
+                    fullDurationMs = CARD_LIFT_DURATION_MS,
+                )
+                val flipDuration = cardFlipDurationMs(
+                    currentAngleDeg = flipAngle.value,
+                    targetAngleDeg = 0f,
+                    fullDurationMs = CARD_FLIP_DURATION_MS,
+                )
+                coroutineScope {
+                    launch {
+                        if (transitionDuration == 0) {
+                            transition.snapTo(0f)
+                        } else {
+                            transition.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = transitionDuration,
+                                    easing = CardNaturalDecelerationEasing,
+                                ),
+                            )
+                        }
+                    }
+                    launch {
+                        if (flipDuration == 0) {
+                            flipAngle.snapTo(0f)
+                        } else {
+                            flipAngle.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = flipDuration,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
             inspection = null
+        } else {
+            val transitionDuration = cardTransitionDurationMs(
+                currentProgress = transition.value,
+                targetProgress = 1f,
+                fullDurationMs = CARD_LIFT_DURATION_MS,
+                reduceMotion = reduceMotion,
+            )
+            if (transitionDuration == 0) {
+                transition.snapTo(1f)
+            } else {
+                transition.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = transitionDuration,
+                        easing = CardNaturalDecelerationEasing,
+                    ),
+                )
+            }
         }
     }
 
-    LaunchedEffect(revealState.isRevealed, revealState.resumedFromBackground) {
+    LaunchedEffect(
+        revealState.isRevealed,
+        revealState.resumedFromBackground,
+        inspection?.isClosing,
+        reduceMotion,
+    ) {
+        if (inspection?.isClosing == true) return@LaunchedEffect
         if (revealState.isRevealed) {
-            if (revealState.resumedFromBackground) {
+            if (revealState.resumedFromBackground || reduceMotion) {
                 flipAngle.snapTo(180f)
             } else {
-                flipAngle.snapTo(0f)
-                flipAngle.animateTo(
-                    targetValue = 180f,
-                    animationSpec = tween(
-                        durationMillis = FLIP_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
+                val flipDuration = cardFlipDurationMs(
+                    currentAngleDeg = flipAngle.value,
+                    targetAngleDeg = 180f,
+                    fullDurationMs = CARD_FLIP_DURATION_MS,
                 )
+                if (flipDuration == 0) {
+                    flipAngle.snapTo(180f)
+                } else {
+                    flipAngle.animateTo(
+                        targetValue = 180f,
+                        animationSpec = tween(
+                            durationMillis = flipDuration,
+                            easing = FastOutSlowInEasing,
+                        ),
+                    )
+                }
             }
         } else {
             flipAngle.snapTo(0f)
@@ -306,62 +409,91 @@ fun WalletScreen(
     }
 
     val canOpenSettings = !isDemoMode && onRenameTag != null && onDeleteTag != null
-    if (isSettingsOpen && canOpenSettings) {
-        SettingsScreen(
-            ownerCards = ownerCards,
-            visibility = visibility,
-            onRequestVisibilityChange = onRequestVisibilityChange,
-            onRenameTag = { oldName, newName ->
-                val result = onRenameTag(oldName, newName)
-                val activeTag = selectedTag
-                if (result is RenameTagResult.Renamed &&
-                    activeTag != null &&
-                    tagKey(activeTag) == tagKey(result.oldName)
-                ) {
-                    selectedTag = result.newName
-                }
-                result
-            },
-            onDeleteTag = { tagName ->
-                val deleted = onDeleteTag(tagName)
-                val activeTag = selectedTag
-                if (deleted && activeTag != null && tagKey(activeTag) == tagKey(tagName)) {
-                    selectedTag = null
-                }
-                deleted
-            },
-            onClose = { isSettingsOpen = false },
-            themeMode = themeMode,
-            onThemeModeChange = onThemeModeChange,
-            onOpenSupport = onOpenSupport,
-            modifier = modifier,
-        )
-        return
-    }
+    val isShowingSettings = isSettingsOpen && canOpenSettings
 
-    BackHandler(enabled = activeCard != null && inspection?.isClosing == false) {
+    BackHandler(enabled = !isShowingSettings && activeCard != null && inspection?.isClosing == false) {
         closeActiveCard()
     }
 
-    val progress = transition.value
-    val density = LocalDensity.current
-    val canFlipActiveCard = activeCard != null && !isDemoMode && onRequestFlipCard != null
-    val canDeleteActiveCard = canFlipActiveCard && onRequestDeleteCard != null
-    val canEditActiveCard = canFlipActiveCard && onUpdateCard != null
-    val hasActiveCardActions = canDeleteActiveCard || canEditActiveCard
-    val activeRevealedDetails = if (
-        canFlipActiveCard &&
-        revealState.revealedDetails?.cardId == activeCard?.id
-    ) {
-        revealState.revealedDetails
-    } else {
-        null
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.background,
+    AnimatedContent(
+        targetState = isShowingSettings,
+        transitionSpec = {
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else if (targetState) {
+                (slideInHorizontally(
+                    animationSpec = tween(SETTINGS_TRANSITION_DURATION_MS, easing = CardNaturalDecelerationEasing),
+                ) { it / 6 } + fadeIn(tween(SETTINGS_TRANSITION_DURATION_MS))) togetherWith
+                    (slideOutHorizontally(
+                        animationSpec = tween(SETTINGS_TRANSITION_DURATION_MS, easing = CardNaturalDecelerationEasing),
+                    ) { -it / 12 } + fadeOut(tween(180)))
+            } else {
+                (slideInHorizontally(
+                    animationSpec = tween(SETTINGS_TRANSITION_DURATION_MS, easing = CardNaturalDecelerationEasing),
+                ) { -it / 12 } + fadeIn(tween(SETTINGS_TRANSITION_DURATION_MS))) togetherWith
+                    (slideOutHorizontally(
+                        animationSpec = tween(SETTINGS_TRANSITION_DURATION_MS, easing = CardNaturalDecelerationEasing),
+                    ) { it / 6 } + fadeOut(tween(180)))
+            }
+        },
+        label = "wallet_settings_navigation",
         modifier = modifier.fillMaxSize(),
-    ) {
+    ) { showingSettings ->
+        if (showingSettings && onRenameTag != null && onDeleteTag != null) {
+            SettingsScreen(
+                ownerCards = ownerCards,
+                visibility = visibility,
+                onRequestVisibilityChange = onRequestVisibilityChange,
+                onRenameTag = { oldName, newName ->
+                    val result = onRenameTag(oldName, newName)
+                    val activeTag = selectedTag
+                    if (result is RenameTagResult.Renamed &&
+                        activeTag != null &&
+                        tagKey(activeTag) == tagKey(result.oldName)
+                    ) {
+                        selectedTag = result.newName
+                    }
+                    result
+                },
+                onDeleteTag = { tagName ->
+                    val deleted = onDeleteTag(tagName)
+                    val activeTag = selectedTag
+                    if (deleted && activeTag != null && tagKey(activeTag) == tagKey(tagName)) {
+                        selectedTag = null
+                    }
+                    deleted
+                },
+                onClose = { isSettingsOpen = false },
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
+                onOpenSupport = onOpenSupport,
+                modifier = Modifier.fillMaxSize(),
+            )
+            return@AnimatedContent
+        }
+
+        val progress = transition.value
+        val density = LocalDensity.current
+        val canFlipActiveCard = activeCard != null && !isDemoMode && onRequestFlipCard != null
+        val canDeleteActiveCard = canFlipActiveCard && onRequestDeleteCard != null
+        val canEditActiveCard = canFlipActiveCard && onUpdateCard != null
+        val hasActiveCardActions = canDeleteActiveCard || canEditActiveCard
+        val activeRevealedDetails = if (
+            canFlipActiveCard &&
+            revealState.revealedDetails?.cardId == activeCard?.id
+        ) {
+            revealState.revealedDetails
+        } else {
+            null
+        }
+        val activeIndex = activeCard?.let { active ->
+            visibleCards.indexOfFirst { it.id == active.id }
+        } ?: -1
+
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxSize(),
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -460,13 +592,16 @@ fun WalletScreen(
                     CardStack(
                         cards = visibleCards,
                         visibility = visibility,
-                        activeCardId = inspection?.cardId,
+                        activeIndex = activeIndex,
                         stackTransitionProgress = progress,
+                        scrollState = stackScrollState,
+                        reduceMotion = reduceMotion,
                         reorderEnabled = !isDemoMode &&
                             selectedTag == null &&
                             onReorderCards != null &&
                             visibleCards.size > 1,
                         onReorderCards = onReorderCards,
+                        onViewportPositioned = { rect -> stackViewportBoundsInRoot = rect },
                         onSlotPositioned = { id, rect -> slotRectsInRoot[id] = rect },
                         onCardTap = { card ->
                             if (inspection == null) {
@@ -509,8 +644,20 @@ fun WalletScreen(
 
             if (activeCard != null) {
                 val scrimDescription = stringResource(R.string.scrim_close_description)
-                val activeCardRevealed = activeRevealedDetails != null &&
-                    (revealState.resumedFromBackground || flipAngle.value > 90f)
+                val isClosingCard = inspection?.isClosing == true
+                val cardFace = resolveCardFace(
+                    flipAngleDeg = flipAngle.value,
+                    hasRevealedDetails = activeRevealedDetails != null,
+                    resumedFromBackground = revealState.resumedFromBackground,
+                    isClosing = isClosingCard,
+                )
+                val activeCardRevealed = cardFace == CardFace.REVEALED_BACK
+                val cardRotationY = resolveCardRotationY(
+                    flipAngleDeg = flipAngle.value,
+                    hasRevealedDetails = activeRevealedDetails != null,
+                    resumedFromBackground = revealState.resumedFromBackground,
+                    isClosing = isClosingCard,
+                )
                 val centeredStateDescription = stringResource(
                     if (activeCardRevealed) {
                         R.string.revealed_card_state_description
@@ -532,25 +679,32 @@ fun WalletScreen(
                     },
                 )
 
-                val startLeftDp = with(density) { (startRect.left - rootOrigin.x).toDp() }
-                val startTopDp = with(density) { (startRect.top - rootOrigin.y).toDp() }
-                val startWidthDp = with(density) { startRect.width.toDp() }
-                val startHeightDp = with(density) { startRect.height.toDp() }
-
-                val targetLeftDp = (containerWidth - centeredCardWidth) / 2f
+                val startFrame = CardFrameBounds(
+                    left = with(density) { (startRect.left - rootOrigin.x).toDp().value },
+                    top = with(density) { (startRect.top - rootOrigin.y).toDp().value },
+                    width = with(density) { startRect.width.toDp().value },
+                    height = with(density) { startRect.height.toDp().value },
+                    elevationDp = cardSlotElevationDp(activeIndex.coerceAtLeast(0)),
+                )
                 val targetTopDp = ((containerHeight - CenteredActionReservedHeight - centeredCardHeight) / 2f)
                     .coerceAtLeast(16.dp)
-
-                val currentLeftDp = lerp(startLeftDp, targetLeftDp, progress)
-                val currentTopDp = lerp(startTopDp, targetTopDp, progress)
-                val currentWidthDp = lerp(startWidthDp, centeredCardWidth, progress)
-                val currentHeightDp = lerp(startHeightDp, centeredCardHeight, progress)
-                val currentElevationDp = lerp(8.dp, 24.dp, progress)
+                val targetFrame = CardFrameBounds(
+                    left = ((containerWidth - centeredCardWidth) / 2f).value,
+                    top = targetTopDp.value,
+                    width = centeredCardWidth.value,
+                    height = centeredCardHeight.value,
+                    elevationDp = 24f,
+                )
+                val currentFrame = interpolateCardFrame(
+                    start = startFrame,
+                    target = targetFrame,
+                    progress = progress,
+                )
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.68f * progress))
+                        .background(Color.Black.copy(alpha = SCRIM_MAX_ALPHA * progress))
                         .testTag("centered_card_scrim")
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -569,21 +723,17 @@ fun WalletScreen(
                     modifier = Modifier
                         .offset {
                             IntOffset(
-                                x = with(density) { currentLeftDp.toPx() }.roundToInt(),
-                                y = with(density) { currentTopDp.toPx() }.roundToInt(),
+                                x = with(density) { currentFrame.left.dp.toPx() }.roundToInt(),
+                                y = with(density) { currentFrame.top.dp.toPx() }.roundToInt(),
                             )
                         }
-                        .size(width = currentWidthDp, height = currentHeightDp)
+                        .size(width = currentFrame.width.dp, height = currentFrame.height.dp)
                         .graphicsLayer {
-                            rotationY = when {
-                                activeRevealedDetails == null -> 0f
-                                revealState.resumedFromBackground -> 180f
-                                else -> flipAngle.value
-                            }
+                            rotationY = cardRotationY
                             cameraDistance = 12f * density.density
                         }
                         .shadow(
-                            elevation = currentElevationDp,
+                            elevation = currentFrame.elevationDp.dp,
                             shape = RoundedCornerShape(CardCornerRadius),
                             clip = false,
                         )
@@ -597,56 +747,158 @@ fun WalletScreen(
                             stateDescription = centeredStateDescription
                         },
                 ) {
-                    if (activeCardRevealed) {
-                        val handleCopyField: ((CardCopyField) -> Unit)? = onCopyField?.let { copy ->
-                            { field ->
-                                if (revealController.recordUserInteraction()) {
-                                    val value = activeRevealedDetails.valueForCopy(field)
-                                    if (value != null) {
-                                        val copied = copy(field, value)
-                                        copyFeedback = CopyFeedbackState(
-                                            field = if (copied) field else null,
-                                            failed = !copied,
-                                            version = (copyFeedback?.version ?: 0L) + 1L,
-                                        )
+                    when (cardFace) {
+                        CardFace.REVEALED_BACK -> {
+                            val revealed = activeRevealedDetails!!
+                            val handleCopyField: ((CardCopyField) -> Unit)? = onCopyField?.let { copy ->
+                                { field ->
+                                    if (revealController.recordUserInteraction()) {
+                                        val value = revealed.valueForCopy(field)
+                                        if (value != null) {
+                                            val copied = copy(field, value)
+                                            copyFeedback = CopyFeedbackState(
+                                                field = if (copied) field else null,
+                                                failed = !copied,
+                                                version = (copyFeedback?.version ?: 0L) + 1L,
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        CardBackView(
-                            card = activeCard,
-                            details = activeRevealedDetails,
-                            onCopyField = handleCopyField,
-                            onEditClick = if (canEditActiveCard) {
-                                {
-                                    if (revealController.beginEditing(activeCard.id)) {
-                                        inspection = null
+                            CardBackView(
+                                card = activeCard,
+                                details = revealed,
+                                onCopyField = handleCopyField,
+                                onEditClick = if (canEditActiveCard) {
+                                    {
+                                        if (revealController.beginEditing(activeCard.id)) {
+                                            inspection = null
+                                        }
                                     }
-                                }
-                            } else {
-                                null
-                            },
-                            onDeleteClick = if (canDeleteActiveCard) {
-                                { revealController.requestDeleteConfirmation(activeCard.id) }
-                            } else {
-                                null
-                            },
-                            onMenuExpandedChange = if (hasActiveCardActions) {
-                                revealController::setOverflowMenuOpen
-                            } else {
-                                null
-                            },
-                            isExpired = activeRevealedDetails.isExpired(currentMonth),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { rotationY = 180f },
-                        )
-                    } else {
-                        CardFrontView(
-                            card = activeCard,
-                            visibility = visibility,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                                } else {
+                                    null
+                                },
+                                onDeleteClick = if (canDeleteActiveCard) {
+                                    { revealController.requestDeleteConfirmation(activeCard.id) }
+                                } else {
+                                    null
+                                },
+                                onMenuExpandedChange = if (hasActiveCardActions) {
+                                    revealController::setOverflowMenuOpen
+                                } else {
+                                    null
+                                },
+                                isExpired = revealed.isExpired(currentMonth),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { rotationY = 180f },
+                            )
+                        }
+
+                        CardFace.BLANK_BACK -> {
+                            BlankCardBackView(
+                                card = activeCard,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { rotationY = 180f },
+                            )
+                        }
+
+                        CardFace.FRONT -> {
+                            CardFrontView(
+                                card = activeCard,
+                                visibility = visibility,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+
+                // Render neighbors in front of the active card above it so the card slides out
+                // from under and back under them continuously with no duplicate or z-index snap.
+                if (activeIndex >= 0 && activeIndex < visibleCards.lastIndex) {
+                    val containerHeightPx = with(density) { containerHeight.toPx() }
+                    val containerWidthPx = with(density) { containerWidth.toPx() }
+                    val containerBottomInRootPx = rootOrigin.y + containerHeightPx
+                    val stackBounds = stackViewportBoundsInRoot ?: Rect(
+                        offset = Offset(
+                            x = rootOrigin.x,
+                            y = rootOrigin.y,
+                        ),
+                        size = androidx.compose.ui.geometry.Size(
+                            width = containerWidthPx,
+                            height = containerHeightPx,
+                        ),
+                    )
+                    val frontNeighbors = visibleCards.subList(activeIndex + 1, visibleCards.size)
+                    val firstNeighborStartTopPx = slotRectsInRoot[frontNeighbors.first().id]?.top
+                        ?: (startRect.top + with(density) { CardPeekHeight.toPx() })
+                    val shiftPx = frontNeighborShiftPx(
+                        containerHeightPx = containerBottomInRootPx,
+                        firstNeighborStartTopPx = firstNeighborStartTopPx,
+                        progress = progress,
+                        clearancePx = with(density) { 28.dp.toPx() },
+                    )
+                    val offscreenCutoffPx = containerBottomInRootPx + with(density) { 48.dp.toPx() }
+                    val scrimTint = Color.Black.copy(alpha = SCRIM_MAX_ALPHA * progress)
+                    val clipTopDp = with(density) { (stackBounds.top - rootOrigin.y).toDp() }.coerceAtLeast(0.dp)
+                    val clipHeight = (containerHeight - clipTopDp).coerceAtLeast(0.dp)
+
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = (stackBounds.left - rootOrigin.x).roundToInt(),
+                                    y = (stackBounds.top - rootOrigin.y).roundToInt().coerceAtLeast(0),
+                                )
+                            }
+                            .size(
+                                width = with(density) { stackBounds.width.toDp() },
+                                height = clipHeight,
+                            )
+                            .clipToBounds()
+                            .clearAndSetSemantics {},
+                    ) {
+                        frontNeighbors.forEachIndexed { offsetIndex, neighbor ->
+                            val neighborIndex = activeIndex + 1 + offsetIndex
+                            val neighborRect = slotRectsInRoot[neighbor.id] ?: return@forEachIndexed
+                            if (neighborRect.top >= offscreenCutoffPx) return@forEachIndexed
+                            val cardShape = RoundedCornerShape(CardCornerRadius)
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(
+                                            x = (neighborRect.left - stackBounds.left).roundToInt(),
+                                            y = (neighborRect.top - stackBounds.top + shiftPx).roundToInt(),
+                                        )
+                                    }
+                                    .size(
+                                        width = with(density) { neighborRect.width.toDp() },
+                                        height = with(density) { neighborRect.height.toDp() },
+                                    )
+                                    .zIndex(neighborIndex.toFloat())
+                                    .shadow(
+                                        elevation = cardSlotElevationDp(neighborIndex).dp,
+                                        shape = cardShape,
+                                        clip = false,
+                                    )
+                                    .clip(cardShape)
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (scrimTint.alpha > 0f) {
+                                            drawRect(color = scrimTint)
+                                        }
+                                    },
+                            ) {
+                                CardFrontView(
+                                    card = neighbor,
+                                    visibility = visibility,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("card_front_${neighbor.id}"),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -721,13 +973,6 @@ fun WalletScreen(
                                 }
                             }
                         }
-
-                        Text(
-                            text = stringResource(R.string.centered_card_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.88f),
-                            textAlign = TextAlign.Center,
-                        )
                     }
                 }
                 val deleteTargetCard = revealState.deleteConfirmationCardId?.let { id ->
@@ -770,6 +1015,7 @@ fun WalletScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -1021,10 +1267,13 @@ private fun EmptyWalletContent(
 private fun CardStack(
     cards: List<CardFront>,
     visibility: CardFrontVisibility,
-    activeCardId: String?,
+    activeIndex: Int,
     stackTransitionProgress: Float,
+    scrollState: ScrollState,
+    reduceMotion: Boolean,
     reorderEnabled: Boolean,
     onReorderCards: ((List<String>) -> Unit)?,
+    onViewportPositioned: (Rect) -> Unit,
     onSlotPositioned: (String, Rect) -> Unit,
     onCardTap: (CardFront) -> Unit,
     modifier: Modifier = Modifier,
@@ -1033,22 +1282,52 @@ private fun CardStack(
     val density = LocalDensity.current
     val hapticFeedback = LocalHapticFeedback.current
     val peekPx = with(density) { CardPeekHeight.toPx() }
-    val canDrag = reorderEnabled && activeCardId == null
+    val hasActiveCard = activeIndex >= 0
+    val canDrag = reorderEnabled && !hasActiveCard
 
     var draggingCardId by remember { mutableStateOf<String?>(null) }
     var dragStartIndex by remember { mutableIntStateOf(0) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var workingOrder by remember { mutableStateOf<List<String>?>(null) }
+    var settlingCardId by remember { mutableStateOf<String?>(null) }
+    var pendingSettleDeltaY by remember { mutableFloatStateOf(0f) }
+    var settleVersion by remember { mutableIntStateOf(0) }
+    val settleOffsetY = remember { Animatable(0f) }
+    var knownCardIds by remember { mutableStateOf(cards.map { it.id }.toSet()) }
 
     val currentCards by rememberUpdatedState(cards)
     val currentOnReorder by rememberUpdatedState(onReorderCards)
+
+    LaunchedEffect(cards) {
+        knownCardIds = cards.map { it.id }.toSet()
+    }
 
     LaunchedEffect(canDrag) {
         if (!canDrag) {
             draggingCardId = null
             workingOrder = null
             dragOffsetY = 0f
+            settlingCardId = null
+            pendingSettleDeltaY = 0f
+            settleOffsetY.snapTo(0f)
         }
+    }
+
+    LaunchedEffect(settlingCardId, settleVersion, reduceMotion) {
+        if (settlingCardId == null) return@LaunchedEffect
+        if (reduceMotion || kotlin.math.abs(pendingSettleDeltaY) < 0.5f) {
+            settleOffsetY.snapTo(0f)
+        } else {
+            settleOffsetY.snapTo(pendingSettleDeltaY)
+            settleOffsetY.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = STACK_REORDER_DURATION_MS,
+                    easing = CardNaturalDecelerationEasing,
+                ),
+            )
+        }
+        settlingCardId = null
     }
 
     val displayedCards = remember(cards, workingOrder, draggingCardId) {
@@ -1063,43 +1342,107 @@ private fun CardStack(
 
     BoxWithConstraints(
         modifier = modifier
-            .verticalScroll(rememberScrollState(), enabled = draggingCardId == null)
+            .onGloballyPositioned { coordinates ->
+                onViewportPositioned(
+                    Rect(
+                        offset = coordinates.positionInRoot(),
+                        size = coordinates.size.toSize(),
+                    ),
+                )
+            }
+            .verticalScroll(scrollState, enabled = draggingCardId == null && !hasActiveCard)
             .padding(horizontal = HorizontalScreenPadding)
             .padding(top = 4.dp, bottom = 96.dp)
             .testTag("card_stack"),
     ) {
         val cardWidth = maxWidth
         val cardHeight = cardWidth / CARD_ASPECT_RATIO
-        val totalHeight = if (displayedCards.isEmpty()) {
+        val targetTotalHeight = if (displayedCards.isEmpty()) {
             0.dp
         } else {
             cardHeight + CardPeekHeight * (displayedCards.size - 1)
         }
+        val animatedTotalHeight by animateDpAsState(
+            targetValue = targetTotalHeight,
+            animationSpec = if (reduceMotion) {
+                snap()
+            } else {
+                tween(durationMillis = STACK_REORDER_DURATION_MS, easing = CardNaturalDecelerationEasing)
+            },
+            label = "card_stack_height",
+        )
 
         Box(
             modifier = Modifier
                 .width(cardWidth)
-                .height(totalHeight),
+                .height(animatedTotalHeight),
         ) {
             displayedCards.forEachIndexed { index, card ->
                 key(card.id) {
-                    val isFloating = card.id == activeCardId
+                    val isRenderedInOverlay = hasActiveCard && index >= activeIndex
                     val isDragged = card.id == draggingCardId
-                    val slotAlpha = if (isFloating) 0f else lerp(1f, 0.35f, stackTransitionProgress)
-                    val slotScale = when {
-                        isDragged -> 1.03f
-                        isFloating -> 1f
-                        else -> lerp(1f, 0.95f, stackTransitionProgress)
+                    val isSettling = card.id == settlingCardId
+                    val startedNewFromFilter = remember(card.id) { card.id !in knownCardIds }
+                    val enterProgress = remember(card.id) {
+                        Animatable(if (startedNewFromFilter && !reduceMotion) 0f else 1f)
                     }
+                    LaunchedEffect(card.id, reduceMotion) {
+                        if (enterProgress.value < 1f) {
+                            if (reduceMotion) {
+                                enterProgress.snapTo(1f)
+                            } else {
+                                enterProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = STACK_REORDER_DURATION_MS,
+                                        easing = CardNaturalDecelerationEasing,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    val slotScale by animateFloatAsState(
+                        targetValue = when {
+                            isDragged -> 1.03f
+                            hasActiveCard && index < activeIndex -> lerp(1f, 0.96f, stackTransitionProgress)
+                            else -> lerp(0.96f, 1f, enterProgress.value)
+                        },
+                        animationSpec = if (reduceMotion || hasActiveCard) {
+                            snap()
+                        } else {
+                            tween(durationMillis = STACK_REORDER_DURATION_MS, easing = CardNaturalDecelerationEasing)
+                        },
+                        label = "card_slot_scale",
+                    )
                     val targetSlotTop = CardPeekHeight * index
                     val animatedSlotTop by animateDpAsState(
                         targetValue = targetSlotTop,
+                        animationSpec = if (reduceMotion) {
+                            snap()
+                        } else {
+                            tween(durationMillis = STACK_REORDER_DURATION_MS, easing = CardNaturalDecelerationEasing)
+                        },
                         label = "card_slot_top",
                     )
-                    val visualOffsetYPx = if (isDragged) {
-                        (dragStartIndex * peekPx).roundToInt()
-                    } else {
-                        with(density) { animatedSlotTop.roundToPx() }
+                    val animatedElevation by animateDpAsState(
+                        targetValue = if (isDragged) 16.dp else cardSlotElevationDp(index).dp,
+                        animationSpec = if (reduceMotion) {
+                            snap()
+                        } else {
+                            tween(durationMillis = 160, easing = CardNaturalDecelerationEasing)
+                        },
+                        label = "card_slot_elevation",
+                    )
+                    val visualOffsetYPx = when {
+                        isDragged -> (dragStartIndex * peekPx).roundToInt()
+                        isSettling -> with(density) { targetSlotTop.roundToPx() }
+                        else -> with(density) { animatedSlotTop.roundToPx() }
+                    }
+                    val innerOffsetYPx = when {
+                        isDragged -> dragOffsetY.roundToInt()
+                        isSettling -> settleOffsetY.value.roundToInt()
+                        else -> 0
                     }
                     val dragModifier = if (canDrag) {
                         Modifier.pointerInput(card.id) {
@@ -1108,6 +1451,8 @@ private fun CardStack(
                                     val initialOrder = currentCards.map { it.id }
                                     val startIdx = initialOrder.indexOf(card.id)
                                     if (startIdx >= 0) {
+                                        settlingCardId = null
+                                        pendingSettleDeltaY = 0f
                                         draggingCardId = card.id
                                         dragStartIndex = startIdx
                                         dragOffsetY = 0f
@@ -1136,6 +1481,13 @@ private fun CardStack(
                                 onDragEnd = {
                                     val finalOrder = workingOrder
                                     val originalOrder = currentCards.map { it.id }
+                                    val targetIndex = (finalOrder ?: originalOrder)
+                                        .indexOf(card.id)
+                                        .coerceAtLeast(0)
+                                    val deltaY = (dragStartIndex * peekPx + dragOffsetY) - (targetIndex * peekPx)
+                                    pendingSettleDeltaY = deltaY
+                                    settlingCardId = card.id
+                                    settleVersion += 1
                                     draggingCardId = null
                                     workingOrder = null
                                     dragOffsetY = 0f
@@ -1144,6 +1496,10 @@ private fun CardStack(
                                     }
                                 },
                                 onDragCancel = {
+                                    val deltaY = dragOffsetY
+                                    pendingSettleDeltaY = deltaY
+                                    settlingCardId = card.id
+                                    settleVersion += 1
                                     draggingCardId = null
                                     workingOrder = null
                                     dragOffsetY = 0f
@@ -1159,50 +1515,67 @@ private fun CardStack(
                         modifier = Modifier
                             .fillMaxWidth()
                             .offset { IntOffset(x = 0, y = visualOffsetYPx) }
-                            .zIndex(if (isDragged) displayedCards.size.toFloat() + 1f else index.toFloat())
-                            .then(dragModifier),
+                            .zIndex(if (isDragged || isSettling) displayedCards.size.toFloat() + 1f else index.toFloat())
+                            .then(if (isRenderedInOverlay) Modifier else dragModifier),
                     ) {
-                        CardFrontView(
-                            card = card,
-                            visibility = visibility,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .offset {
-                                    IntOffset(
-                                        x = 0,
-                                        y = if (isDragged) dragOffsetY.roundToInt() else 0,
-                                    )
-                                }
-                                .onGloballyPositioned { coordinates ->
-                                    onSlotPositioned(
-                                        card.id,
-                                        Rect(
-                                            offset = coordinates.positionInRoot(),
-                                            size = coordinates.size.toSize(),
-                                        ),
-                                    )
-                                }
-                                .graphicsLayer {
-                                    alpha = slotAlpha
-                                    scaleX = slotScale
-                                    scaleY = slotScale
-                                }
-                                .shadow(
-                                    elevation = if (isDragged) 16.dp else (4 + index * 2).dp,
-                                    shape = RoundedCornerShape(CardCornerRadius),
-                                    clip = false,
-                                )
-                                .clickable(
-                                    enabled = activeCardId == null && draggingCardId == null,
-                                    role = Role.Button,
-                                    onClickLabel = inspectLabel,
-                                ) {
-                                    if (draggingCardId == null) {
-                                        onCardTap(card)
+                        if (isRenderedInOverlay) {
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(CARD_ASPECT_RATIO)
+                                    .onGloballyPositioned { coordinates ->
+                                        onSlotPositioned(
+                                            card.id,
+                                            Rect(
+                                                offset = coordinates.positionInRoot(),
+                                                size = coordinates.size.toSize(),
+                                            ),
+                                        )
+                                    },
+                            )
+                        } else {
+                            CardFrontView(
+                                card = card,
+                                visibility = visibility,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .offset {
+                                        IntOffset(
+                                            x = 0,
+                                            y = innerOffsetYPx,
+                                        )
                                     }
-                                }
-                                .testTag("card_front_${card.id}"),
-                        )
+                                    .onGloballyPositioned { coordinates ->
+                                        onSlotPositioned(
+                                            card.id,
+                                            Rect(
+                                                offset = coordinates.positionInRoot(),
+                                                size = coordinates.size.toSize(),
+                                            ),
+                                        )
+                                    }
+                                    .graphicsLayer {
+                                        alpha = enterProgress.value
+                                        scaleX = slotScale
+                                        scaleY = slotScale
+                                    }
+                                    .shadow(
+                                        elevation = animatedElevation,
+                                        shape = RoundedCornerShape(CardCornerRadius),
+                                        clip = false,
+                                    )
+                                    .clickable(
+                                        enabled = !hasActiveCard && draggingCardId == null,
+                                        role = Role.Button,
+                                        onClickLabel = inspectLabel,
+                                    ) {
+                                        if (draggingCardId == null) {
+                                            onCardTap(card)
+                                        }
+                                    }
+                                    .testTag("card_front_${card.id}"),
+                            )
+                        }
                     }
                 }
             }
