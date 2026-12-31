@@ -17,12 +17,14 @@ Never put real card numbers, expiry dates, CVVs, cardholder names, or real walle
 
 ## Offline and privacy constraints
 
-Geeb must stay offline ([ADR-0001](docs/adr/0001-offline-only.md)):
+The wallet must work offline. Keep analytics, crash reporting, backends,
+cloud sync, WebViews and store SDKs out of all builds. Keep backups and
+device transfer disabled with `android:allowBackup="false"` and data extraction rules.
 
-- No `android.permission.INTERNET` permission (and no network-state or store permissions)
-- No analytics, crash reporting, backend, or cloud sync
-- No `WebView` or networking libraries
-- `android:allowBackup="false"`, `android:dataExtractionRules`, and no backup of card data
+Builds without an updater omit internet and network-state permissions
+([ADR-0001](docs/adr/0001-offline-only.md)). For builds with in-app updates,
+limit network use to release checks and APK downloads. Verify requests
+exclude wallet data and identifiers ([ADR-0003](docs/adr/0003-update-only-network-access.md)).
 
 The optional **Support link** opens the device browser from an explicit user action; it does not give Geeb network access. Supporting Geeb unlocks no features.
 
@@ -71,7 +73,7 @@ Run `python3 scripts/check-site.py` after editing the static landing page in `si
 
 ## Language and domain terms
 
-Write documentation and code comments in English. Use the terms in [GLOSSARY.md](GLOSSARY.md) consistently: **Card**, **Card label**, **Card front**, **Card back**, **Card network**, **Card type**, **Tag**, **Cardholder name**, **CVV**, **Return window**, and **Support link**.
+Write interface text, documentation and code comments in English. Use the terms in [GLOSSARY.md](GLOSSARY.md) consistently.
 
 ## Pull-request process
 

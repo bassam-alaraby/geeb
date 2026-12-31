@@ -13,7 +13,7 @@ enum class CardNetwork(val displayName: String) {
 
 /**
  * Visibility switches for card fronts, shared by both the wallet stack and the centered front.
- * Defaults match docs/MVP.md.
+ * Cardholder names stay hidden until the owner explicitly enables them on card fronts.
  */
 data class CardFrontVisibility(
     val showCardLabel: Boolean = true,

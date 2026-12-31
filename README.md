@@ -28,8 +28,9 @@ card back — all locally, with no account and no network.
 
 ## Offline and privacy
 
-Geeb is offline by design ([ADR-0001](docs/adr/0001-offline-only.md),
-[ADR-0002](docs/adr/0002-device-bound-access.md)):
+The wallet works offline. The published v0.1.0 APK follows
+[ADR-0001](docs/adr/0001-offline-only.md) and
+[ADR-0002](docs/adr/0002-device-bound-access.md).
 
 - No `INTERNET` permission, backend, analytics, crash reporting, WebView,
   or cloud sync.
@@ -40,6 +41,9 @@ Geeb is offline by design ([ADR-0001](docs/adr/0001-offline-only.md),
   where supported.
 - The optional **Support link** opens your device browser from an explicit
   user action; it does not give Geeb network access.
+
+For the planned v1.0.0 release, [ADR-0003](docs/adr/0003-update-only-network-access.md)
+allows internet access only for update checks and APK downloads.
 
 Please use fictitious card data only in examples, tests, screenshots,
 issues, and pull requests.
@@ -82,9 +86,10 @@ permissions or SDKs and that backups are disabled. See
 
 - [Release and installation](docs/RELEASE.md) — GitHub Releases flow,
   signed `geeb.apk`, verification, and same-key updates.
-- [Verification summary](docs/VERIFICATION.md) — checks performed for
-  v0.1.0 and the manual hardware checks that remain.
-- [MVP specification](docs/MVP.md) — wallet behaviour and acceptance checks.
+- [Release checklist](docs/RELEASE.md#release-checklist) — device, privacy
+  and upgrade checks.
+- [v1.0.0 scope](https://github.com/bassam-alaraby/geeb/issues/25) — in-app
+  updates, settings and card interactions.
 - [Glossary](GLOSSARY.md) — the terms used throughout Geeb.
 - [Offline operation](docs/adr/0001-offline-only.md) and
   [device authentication and recovery](docs/adr/0002-device-bound-access.md).

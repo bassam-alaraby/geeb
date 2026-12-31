@@ -1,87 +1,41 @@
-# Release and Installation
-
-Geeb's public Android releases use a signed APK named `geeb.apk`. Once the
-first release is published, you can download the APK from
-[GitHub Releases](https://github.com/bassam-alaraby/geeb/releases).
-
-## Release identity
-
-| Field | Value |
-| --- | --- |
-| Application ID | `dev.geeb.wallet` |
-| App name | `Geeb` (English) |
-| Version | `0.1.0` (`versionCode = 1`) |
-| SDK levels | `minSdk = 26`, `targetSdk = 37`, `compileSdk = 37` |
-| Optimization | R8 minification and resource shrinking enabled |
-| Release asset | `geeb.apk` (signed) |
-
-## Public releases on GitHub
-
-A maintainer can publish by pushing a `v*` tag such as `v0.1.0` or by
-running **Release APK** from `main` and entering an existing `v*` tag.
-Both triggers build the commit at the selected tag. Increase
-`versionCode` in `app/build.gradle.kts` before tagging a new version, and
-use the same release signing key for every update. The workflow runs these
-steps.
-
-1. Runs the unit tests and lint.
-2. Builds the signed R8 release APK using signing credentials supplied
-   from GitHub Actions secrets (below).
-3. Runs `scripts/verify-apk.sh` and `apksigner verify` on the APK.
-4. Copies the verified APK to `geeb.apk`, uploads it as a workflow
-   artifact, and creates or updates the GitHub Release for the tag with
-   that asset attached. Re-running the workflow replaces the asset.
-
-Signing inputs are GitHub Actions secrets in the protected `release`
-environment. The environment allows deployments from the `main` branch
-and `v*` tags. Keep both secrets scoped to that environment.
-
-- `GEEB_KEYSTORE_BASE64` — the release keystore, base64-encoded; the
-  workflow decodes it to a temporary file and removes it afterwards.
-- `GEEB_STORE_PASSWORD` — the keystore store password. The key alias is
-  fixed as `geeb-release`, and the key password falls back to the store
-  password (standard for PKCS12 keystores).
+# Release and installation
 
 ## Install
 
-On Android 8.0 or later, download the signed APK and open it. If Android
-prompts you, allow the browser or file manager you used to open the APK to
-install apps from that source.
-[Download the latest `geeb.apk`](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
+On Android 8.0 or later, [download the signed APK](https://github.com/bassam-alaraby/geeb/releases/latest/download/geeb.apk)
+and open it. If prompted, allow installation from that browser or file manager.
+You can also run `adb install -r geeb.apk` from a connected computer.
 
-To verify a downloaded APK on a computer with Android SDK Build Tools
-36.0.0 installed, set `ANDROID_HOME` and run this command in the download
-directory. [Android's `apksigner` reference](https://developer.android.com/tools/apksigner)
+## Same-key updates
+
+Install over the existing app to preserve cards and settings. Owners on
+v0.1.0 will need to install the first release with in-app updates this way.
+**Uninstalling erases the wallet.** Backups and device transfer are disabled.
+A debug build and the public release use different keys. Keep debug builds
+on a separate test device or profile.
+
+To check a download, compare the signing certificate SHA-256 digest with a
+trusted previous release. Use Android SDK Build Tools with `ANDROID_HOME` set.
 
 ```bash
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs geeb.apk
 ```
 
-You can also install the downloaded APK from that directory with `adb`
-from Android SDK Platform Tools and a connected device.
+## Public releases on GitHub
 
-```bash
-adb install -r geeb.apk
-```
+Keep `dev.geeb.wallet` and the original signing key. Increase `versionCode`
+and set `versionName` in `app/build.gradle.kts` before tagging.
+Pushing a `v*` tag publishes a release. The **Release APK** workflow can
+also run from `main` against an existing tag. Both paths build the tagged
+commit, run unit tests and lint, sign the optimized APK, verify it and
+publish `geeb.apk`. A rerun replaces the asset for that tag.
 
-> **Switching from a debug build:** A debug-signed `dev.geeb.wallet` build
-> and a release-signed `dev.geeb.wallet` build have different signatures.
-> Android will reject an in-place update (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`).
-> Uninstall the debug build first only when you are ready to lose its
-> local data, because backups are disabled by design.
-
-## Same-key updates
-
-Download the new `geeb.apk` and install it over your existing Geeb
-installation to keep your cards, order, tags, visibility settings, and
-theme. Android checks that the APK has the same signing key. If you verify
-the signature manually, compare the signing certificate SHA-256 digest
-with the digest of a previous Geeb APK you trust.
+Keep `GEEB_KEYSTORE_BASE64` and `GEEB_STORE_PASSWORD` in the protected
+`release` environment, restricted to `main` and `v*` tags. The workflow
+decodes the keystore temporarily and uses the `geeb-release` alias with
+the store password.
 
 ## Release signing (local maintainer builds)
-
-Release signing is optional in `app/build.gradle.kts` so unconfigured
-builds never require committed secrets.
 
 Keep your keystore and passwords outside the repository (for example in
 `~/.config/geeb/`). `.gitignore` excludes `keystore.properties`, `*.jks`,
@@ -113,8 +67,7 @@ requires uninstalling and re-entering cards if the signing key changes).
 
 ### Provide signing credentials at build time
 
-Option A — **Environment variables** (preferred; leaves no plaintext
-password in the repo directory):
+Prefer environment variables to keep passwords out of the project directory.
 
 ```bash
 export GEEB_STORE_FILE="$HOME/.config/geeb/geeb-release.jks"
@@ -125,8 +78,8 @@ read -rs GEEB_STORE_PASSWORD && export GEEB_STORE_PASSWORD
 `GEEB_KEY_PASSWORD` is optional and defaults to `GEEB_STORE_PASSWORD`
 (standard for PKCS12 keystores).
 
-Option B — **Gitignored `keystore.properties`** in the repo root
-(`chmod 600 keystore.properties`):
+Alternatively, use the ignored `keystore.properties` file in the repository root
+with permissions set to `600`.
 
 ```properties
 storeFile=/home/<you>/.config/geeb/geeb-release.jks
@@ -149,50 +102,51 @@ APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -maxdepth 2 -
   app/build/outputs/apk/release/app-release.apk
 ```
 
-Expected signed output artifact: `app/build/outputs/apk/release/app-release.apk`.
+Without credentials, Gradle produces an unsigned APK. Only distribute the
+verified, signed build.
 
-If no signing credentials are configured, Gradle emits
-`app/build/outputs/apk/release/app-release-unsigned.apk`, which
-`apksigner` and `adb install` will reject.
+## Release checklist
 
-`scripts/verify-apk.sh` checks that:
+Run these checks on each candidate using fictitious cards. Record results
+and any untested cases in the release issue. Use a disposable profile or
+device for destructive checks.
 
-- `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, and
-  store/GMS permissions are absent.
-- `android:allowBackup="false"` is explicitly set and
-  `android:dataExtractionRules` is configured.
-- No online or analytics SDKs appear in the merged manifest or compiled
-  DEX files.
-
-To install a local build, use the same APK you just verified. For an
-in-place update, confirm its signing certificate matches your installed
-build's signing certificate before running this command.
-
-```bash
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
+- [ ] Run [unit tests, lint and device tests](../CONTRIBUTING.md#build-test-and-verification).
+  Verify the signed APK above and cold-launch it on an older supported
+  Android version and a current one.
+- [ ] In airplane mode, add, edit and reorder cards. Check suggested and manual
+  networks, Meeza without CVV, expiry after the printed month, colors,
+  tag creation, filtering, rename and deletion, and System, Light and Dark
+  themes after restart.
+- [ ] Inspect the first, middle and last cards, including after scrolling.
+  Interrupt a lift or flip. Check smooth return to the same slot, immediate
+  concealment on close and no exposure on cancelled authentication.
+  Check visibility on stacked and centered fronts after applying and cancelling.
+- [ ] Check biometrics, device credential fallback and cancellation. Verify
+  the same-card return window just below and at 30 seconds, 60-second idle
+  lock (including 50 seconds idle plus 11 away), screen-off, switching cards
+  and process restart. Leaving the editor must discard unsaved edits.
+  Verify deletion needs fresh authentication and cancellation preserves the card.
+- [ ] Check screenshot blocking, Recents, logs, copy feedback, sensitive
+  clipboard previews and the 30-second cleanup attempt. Replacement text
+  must survive. Inspect encrypted storage and backup exclusions.
+- [ ] Upgrade between two different version codes signed with the same key.
+  Verify cards, order, tags, visibility and theme after restart.
+  For [in-app updates](https://github.com/bassam-alaraby/geeb/issues/25),
+  test matching release metadata, interrupted downloads, rejection of invalid
+  APKs, permission denial, installer cancellation and retry on both Android versions.
+- [ ] On a disposable device or profile, confirm key loss, uninstall and
+  reinstall cannot recover protected data or restore a wallet from backup.
 
 ## Offline, privacy, and recovery limitations
 
-- Geeb has no internet permission, backend, analytics, or cloud sync
-  ([ADR-0001](adr/0001-offline-only.md)). The optional Support link opens
-  the device browser from an explicit user action and gives Geeb no
-  network access.
-- Payment details are encrypted locally with AES-256-GCM and protected by
-  an Android Keystore payment protection key that requires strong
-  biometric or device credential authentication
-  ([ADR-0002](adr/0002-device-bound-access.md)).
-- Backups and device transfers are excluded (`allowBackup="false"`,
-  `backup_rules.xml`, and `data_extraction_rules.xml`). Uninstalling Geeb,
-  replacing the phone, or losing the payment protection key requires
-  re-entering cards.
-- Removing the secure screen lock can permanently invalidate the payment
-  protection key.
-- Visible card front fields are readable by anyone holding the unlocked
-  phone. During the 30-second return window, someone holding the unlocked
-  phone may resume the active card.
-- Copying a payment value places it on the system clipboard marked
-  sensitive with an independent 30-second cleanup attempt. Another app or
-  keyboard may read it before cleanup, and Android may restrict
-  background cleanup.
-- Use fictitious card data only for testing, demos, and verification.
+Wallet use stays offline. The [original offline policy](adr/0001-offline-only.md)
+applies to v0.1.0. [ADR-0003](adr/0003-update-only-network-access.md) permits
+network access only for update checks and downloads in builds with an updater.
+[Device-bound access](adr/0002-device-bound-access.md) means losing the key
+or removing the secure screen lock can permanently prevent access.
+
+Anyone holding the unlocked phone can read visible card front fields and may
+resume a revealed card during its return window. Clipboard cleanup is best
+effort. Another app may read the value first and Android may restrict cleanup
+in the background.

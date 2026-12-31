@@ -15,6 +15,12 @@ _Avoid_: Cardholder name
 **Card front**:
 The side visible in the wallet before authentication. It contains the card's identifying details, including any fields the owner chooses to display.
 
+**Card stack**:
+The overlapping card fronts in the owner's chosen order. Inspecting a card leaves its place in the stack unchanged.
+
+**Card visibility**:
+The owner's choice of which elements appear on every card front, both in the stack and when a card is centered.
+
 **Card back**:
 The protected side of a saved card containing its number, expiry date and CVV if saved.
 
